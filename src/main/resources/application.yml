@@ -1,0 +1,8 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/findtheatre
+    username: findtheatre
+    password: local_password
+  jpa:
+    hibernate:
+      ddl-auto: validate
