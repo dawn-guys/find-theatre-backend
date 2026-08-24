@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgis/postgis:18-3.6
+    container_name: findtheatre-postgres
+    environment:
+      POSTGRES_DB: findtheatre
+      POSTGRES_USER: findtheatre
+      POSTGRES_PASSWORD: local_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: valkey/valkey:8
+    container_name: findtheatre-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:
