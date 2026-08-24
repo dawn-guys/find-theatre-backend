@@ -1,8 +1,17 @@
 spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/findtheatre
-    username: findtheatre
-    password: local_password
+  application:
+    name: find-theatre-backend
+  profiles:
+    active: local
+
   jpa:
     hibernate:
       ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
