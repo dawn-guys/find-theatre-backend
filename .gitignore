@@ -48,3 +48,6 @@ application-prod.yml
 
 ### OS ###
 .DS_Store
+
+application-local.yml
+application-prod.yml

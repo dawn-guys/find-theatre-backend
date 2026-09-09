@@ -1,9 +1,8 @@
-# application-local.yml.example
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/findtheatre
-    username: findtheatre
-    password: local_password
+    url: jdbc:postgresql://localhost:5432/show_moa
+    username: <YOUR_LOCAL_DB_USER>
+    password: <YOUR_LOCAL_DB_PASSWORD>
     driver-class-name: org.postgresql.Driver
 
   data:
@@ -21,7 +20,7 @@ jwt:
   refresh-token-expiration: 1209600000
 
 kopis:
-  api-key:    # Notion "환경변수 모음" 페이지 참고하여 채우기
+  api-key:
 
 logging:
   level:
