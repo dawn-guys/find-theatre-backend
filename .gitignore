@@ -50,4 +50,6 @@ application-prod.yml
 .DS_Store
 
 application-local.yml
+application.yml
 application-prod.yml
+application-local.yml.example
