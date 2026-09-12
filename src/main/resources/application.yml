@@ -15,3 +15,6 @@ spring:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+kopis:
+  base-url: http://kopis.or.kr/openApi/restful
