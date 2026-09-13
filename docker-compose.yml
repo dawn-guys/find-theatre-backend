@@ -12,7 +12,7 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   redis:
-    image: valkey/valkey:8
+    image: valkey/valkey:8.1.9
     container_name: findtheatre-redis
     ports:
       - "6379:6379"
