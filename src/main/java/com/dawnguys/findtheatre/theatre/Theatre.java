@@ -1,11 +1,13 @@
 package com.dawnguys.findtheatre.theatre;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -19,18 +21,36 @@ public class Theatre {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "kopis_id", nullable = false, unique = true)
+    private String kopisId;
+
     private String name;
 
-    private double x;
+    private String sido;
 
-    private double y;
+    private String gugun;
 
-    private String phonenum;
+    private String address;
 
-    public Theatre(String name, double x, double y, String phonenum) {
+    private Double latitude;
+
+    private Double longitude;
+
+    private String telno;
+
+    private String websiteUrl;
+
+    @Builder
+    public Theatre(String kopisId, String name, String sido, String gugun, String address, Double latitude,
+            Double longitude, String telno, String websiteUrl) {
+        this.kopisId = kopisId;
         this.name = name;
-        this.x = x;
-        this.y = y;
-        this.phonenum = phonenum;
+        this.sido = sido;
+        this.gugun = gugun;
+        this.address = address;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.telno = telno;
+        this.websiteUrl = websiteUrl;
     }
 }
