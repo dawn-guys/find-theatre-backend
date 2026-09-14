@@ -10,7 +10,5 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
 
     List<Theatre> findByY(double y);
 
-    List<Theatre> findBystages(int stages);
-
     List<Theatre> findByPhoneNum(String phonenum);
 }

@@ -15,14 +15,12 @@ public class Theatre {
     private String name;
     private double x;
     private double y;
-    private int stages;
     private String phonenum;
 
-    public Theatre(String name, double x, double y, int stages, String phonenum) {
+    public Theatre(String name, double x, double y, String phonenum) {
         this.name = name;
         this.x = x;
         this.y = y;
-        this.stages = stages;
         this.phonenum = phonenum;
     }
 
@@ -45,10 +43,6 @@ public class Theatre {
         this.y = y;
     }
 
-    public void setStages(int stages) {
-        this.stages = stages;
-    }
-
     public void setPhonenum(String phonenum) {
         this.phonenum = phonenum;
     }
@@ -68,10 +62,6 @@ public class Theatre {
 
     public double getY() {
         return y;
-    }
-
-    public int getStages() {
-        return stages;
     }
 
     public String getPhonenum() {
