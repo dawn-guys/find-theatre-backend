@@ -40,7 +40,7 @@ KOPIS Open API에서 공연 데이터를 가져와 로컬 DB(`performances`, `th
 
 - `KopisPerformanceImportRunner`는 `kopis-import` 프로파일이 켜져 있을 때만 실행됩니다. 그냥 `./gradlew bootRun`(=`local` 프로파일만)으로 평소처럼 앱을 띄울 때는 KOPIS를 호출하지 않습니다 — 로컬 개발 중 앱을 띄울 때마다 API가 차단되는 걸 막기 위한 안전장치입니다. **적재가 필요할 때만** 위 명령으로 `kopis-import`를 함께 켜서 실행하세요.
 - `--args`로 넘기는 이유: `SPRING_PROFILES_ACTIVE` 환경변수 방식은 셸/OS(zsh vs PowerShell 등)에 따라 문법이 다르고 Gradle 데몬에 제대로 전달 안 되는 경우가 있어, Spring Boot 애플리케이션 인자로 직접 넘기는 이 방식이 더 확실합니다.
-- 앱이 뜨면서 `KopisPerformanceImportRunner`가 자동으로 실행되어, 하드코딩된 기간(현재 2026-09-15 ~ 2026-12-31)의 공연을 가져와 저장합니다. 다른 기간을 채우려면 `KopisPerformanceImportRunner`의 날짜를 수정한 뒤 다시 실행하세요.
+- 앱이 뜨면서 `KopisPerformanceImportRunner`가 자동으로 실행되어, 하드코딩된 기간(현재 2026-09-15 ~ 2026-10-15, 로컬용 표본 1개월치)의 공연을 가져와 저장합니다. 더 넓은 기간이 필요하면 `KopisPerformanceImportRunner`의 날짜를 수정한 뒤 다시 실행하세요 — 단, 범위가 넓을수록 오래 걸리고 차단 위험도 커집니다.
 - 적재가 끝나면 콘솔에 아래처럼 출력됩니다. 이후엔 웹 서버가 계속 떠 있으니 Ctrl+C로 종료하면 됩니다.
 
   ```
