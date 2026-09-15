@@ -121,6 +121,8 @@ chore: springdoc-openapi 버전 업데이트
 
 ## 관련 문서
 
+- [KOPIS 공연 데이터 로컬 적재 가이드](docs/kopis-import-guide.md)
+
 상세 문서는 팀 Notion에서 관리합니다.
 
 - 요구사항 명세

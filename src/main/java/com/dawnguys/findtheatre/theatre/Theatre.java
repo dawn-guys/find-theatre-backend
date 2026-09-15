@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.theatre;
 
+import com.dawnguys.findtheatre.common.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -15,7 +16,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "theatres")
-public class Theatre {
+public class Theatre extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,6 +46,20 @@ public class Theatre {
             Double longitude, String telno, String websiteUrl) {
         this.kopisId = kopisId;
         this.name = name;
+        this.sido = sido;
+        this.gugun = gugun;
+        this.address = address;
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.telno = telno;
+        this.websiteUrl = websiteUrl;
+    }
+
+    /**
+     * mt10id/name만으로 최소 생성된 극장에, 공연시설 API에서 얻은 상세 정보를 채워 넣는다.
+     */
+    public void updateFacilityDetails(String sido, String gugun, String address, Double latitude, Double longitude,
+            String telno, String websiteUrl) {
         this.sido = sido;
         this.gugun = gugun;
         this.address = address;
