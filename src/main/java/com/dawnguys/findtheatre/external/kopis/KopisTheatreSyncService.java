@@ -1,0 +1,45 @@
+package com.dawnguys.findtheatre.external.kopis;
+
+import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityDetailItem;
+import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityItem;
+import com.dawnguys.findtheatre.theatre.Theatre;
+import com.dawnguys.findtheatre.theatre.TheatreRepository;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+public class KopisTheatreSyncService {
+
+    private final KopisClient kopisClient;
+    private final KopisApiThrottle kopisApiThrottle;
+    private final TheatreRepository theatreRepository;
+
+    /**
+     * 공연상세에서 얻은 mt10id/시설명만으로 새 극장을 만들되, 공연시설 API로 상세 정보까지 채워서 저장한다.
+     */
+    public Theatre createTheatre(String mt10id, String fallbackName) {
+        KopisFacilityDetailItem detail = kopisApiThrottle.call(() -> kopisClient.fetchFacilityDetail(mt10id));
+        if (detail == null) {
+            System.out.printf("경고: %s 공연시설상세 조회 결과가 없어 이름만 저장합니다.%n", mt10id);
+            return theatreRepository.save(Theatre.builder().kopisId(mt10id).name(fallbackName).build());
+        }
+
+        String[] sidoGugun = searchSidoGugun(detail.getFacilityName(), mt10id);
+        return theatreRepository.save(KopisTheatreMapper.toNewEntity(detail, sidoGugun[0], sidoGugun[1]));
+    }
+
+    /**
+     * sido/gugun은 공연시설상세 응답에 없어, 시설명으로 공연시설목록을 검색해 얻는다.
+     * 검색 결과가 정확히 1건이 아니면(동명 시설 등) 신뢰할 수 없다고 보고 비워둔다.
+     */
+    private String[] searchSidoGugun(String facilityName, String mt10id) {
+        List<KopisFacilityItem> matches = kopisApiThrottle.call(() -> kopisClient.searchFacilitiesByName(facilityName));
+        if (matches.size() == 1) {
+            return new String[] { matches.get(0).getSido(), matches.get(0).getGugun() };
+        }
+        System.out.printf("경고: %s(%s) 시도/구군 검색 결과가 %d건이라 비워둡니다.%n", facilityName, mt10id, matches.size());
+        return new String[] { null, null };
+    }
+}

@@ -39,6 +39,7 @@ public class Performance extends BaseEntity {
 
     private String runtime;
 
+    @Column(columnDefinition = "TEXT")
     private String synopsis;
 
     private String genre;
@@ -60,8 +61,10 @@ public class Performance extends BaseEntity {
 
     private String state;
 
+    @Column(name = "cast_members", columnDefinition = "TEXT") // "cast"는 PostgreSQL 예약어라 컬럼명으로 쓸 수 없다.
     private String cast;
 
+    @Column(columnDefinition = "TEXT")
     private String ticketPrice;
 
     private Boolean visit;
@@ -76,6 +79,7 @@ public class Performance extends BaseEntity {
 
     private LocalDateTime kopisUpdatedAt;
 
+    @Column(columnDefinition = "TEXT")
     private String showTimeGuidance;
 
     @ManyToOne(fetch = FetchType.LAZY)
