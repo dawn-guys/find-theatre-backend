@@ -10,8 +10,11 @@ import org.springframework.web.bind.annotation.RestController;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
+@Tag(name = "Theatre", description = "극장/지도 조회 API")
 @RestController
 @RequestMapping("/api/theatres")
 @RequiredArgsConstructor
@@ -19,11 +22,13 @@ public class TheatreController {
 
 	private final TheatreService theatreService;
 
+	@Operation(summary = "지도 마커용 극장 목록 조회")
 	@GetMapping
 	public List<TheatreMapResponse> getTheatresForMap() {
 		return theatreService.getAllForMap();
 	}
 
+	@Operation(summary = "극장별 공연 목록 조회")
 	@GetMapping("/{id}/performances")
 	public List<PerformanceResponse> getPerformancesByTheatre(@PathVariable Long id) {
 		return theatreService.getPerformancesByTheatre(id);
