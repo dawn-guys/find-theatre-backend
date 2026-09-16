@@ -3,6 +3,8 @@ package com.dawnguys.findtheatre.user;
 import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "User", description = "회원 CRUD API")
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -22,16 +25,19 @@ public class UserController {
 
 	private final UserService userService;
 
+	@Operation(summary = "회원가입")
 	@PostMapping("/signup")
 	public ResponseEntity<UserResponse> signup(@RequestBody SignupRequest request) {
 		return ResponseEntity.status(HttpStatus.CREATED).body(userService.signup(request));
 	}
 
+	@Operation(summary = "회원 단건 조회")
 	@GetMapping("/{id}")
 	public ResponseEntity<UserResponse> getUser(@PathVariable Long id) {
 		return ResponseEntity.ok(userService.getUser(id));
 	}
 
+	@Operation(summary = "비밀번호 변경")
 	@PatchMapping("/{id}/password")
 	public ResponseEntity<UserResponse> changePassword(
 			@PathVariable Long id,
@@ -39,6 +45,7 @@ public class UserController {
 		return ResponseEntity.ok(userService.changePassword(id, request));
 	}
 
+	@Operation(summary = "회원 탈퇴")
 	@DeleteMapping("/{id}")
 	public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
 		userService.deleteUser(id);
