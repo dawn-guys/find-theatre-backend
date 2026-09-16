@@ -1,9 +1,24 @@
 package com.dawnguys.findtheatre.performance;
 
+import com.dawnguys.findtheatre.performance.dto.PerformanceListResponse;
+import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
+import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Performance", description = "공연 조회/검색 API")
 @RestController
 @RequestMapping("/api/performances")
 @RequiredArgsConstructor
@@ -11,4 +26,30 @@ public class PerformanceController {
 
 	private final PerformanceService performanceService;
 
+	@Operation(summary = "공연 목록 조회")
+	@GetMapping
+	public ResponseEntity<Page<PerformanceListResponse>> getPerformances(Pageable pageable) {
+		return ResponseEntity.ok(performanceService.getPerformances(pageable));
+	}
+
+	@Operation(summary = "공연 단건 조회")
+	@GetMapping("/{id}")
+	public ResponseEntity<PerformanceResponse> getPerformance(@PathVariable Long id) {
+		return ResponseEntity.ok(performanceService.getPerformance(id));
+	}
+
+	@Operation(summary = "공연 검색/필터")
+	@GetMapping("/search")
+	public ResponseEntity<Page<PerformanceListResponse>> searchPerformances(
+			@RequestParam(required = false) String keyword,
+			@RequestParam(required = false) List<String> genres,
+			@RequestParam(required = false) List<String> areas,
+			@RequestParam(required = false) String state,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+			Pageable pageable) {
+		PerformanceSearchCondition condition = new PerformanceSearchCondition(keyword, genres, areas, state, startDate,
+				endDate);
+		return ResponseEntity.ok(performanceService.searchPerformances(condition, pageable));
+	}
 }
