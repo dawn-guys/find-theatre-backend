@@ -17,6 +17,7 @@ public class UserService {
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
 
+	@Transactional
 	public UserResponse signup(SignupRequest request) {
 		if (userRepository.findByEmail(request.email()).isPresent()) {
 			throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
@@ -29,6 +30,7 @@ public class UserService {
 		return UserResponse.from(savedUser);
 	}
 
+	@Transactional(readOnly = true)
 	public UserResponse getUser(Long id) {
 		User user = findUserById(id);
 		return UserResponse.from(user);
