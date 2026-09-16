@@ -1,12 +1,56 @@
 package com.dawnguys.findtheatre.user;
 
+import com.dawnguys.findtheatre.common.exception.BusinessException;
+import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
+import com.dawnguys.findtheatre.user.dto.SignupRequest;
+import com.dawnguys.findtheatre.user.dto.UserResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
 	private final UserRepository userRepository;
+	private final PasswordEncoder passwordEncoder;
 
+	@Transactional
+	public UserResponse signup(SignupRequest request) {
+		if (userRepository.findByEmail(request.email()).isPresent()) {
+			throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
+		}
+
+		String encodedPassword = passwordEncoder.encode(request.password());
+		User user = new User(request.email(), encodedPassword);
+		User savedUser = userRepository.save(user);
+
+		return UserResponse.from(savedUser);
+	}
+
+	@Transactional(readOnly = true)
+	public UserResponse getUser(Long id) {
+		User user = findUserById(id);
+		return UserResponse.from(user);
+	}
+
+	@Transactional
+	public UserResponse changePassword(Long id, ChangePasswordRequest request) {
+		User user = findUserById(id);
+		user.changePassword(passwordEncoder.encode(request.password()));
+		return UserResponse.from(user);
+	}
+
+	@Transactional
+	public void deleteUser(Long id) {
+		User user = findUserById(id);
+		userRepository.delete(user);
+	}
+
+	private User findUserById(Long id) {
+		return userRepository.findById(id)
+				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+	}
 }
