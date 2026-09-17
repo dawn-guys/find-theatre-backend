@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,10 +33,12 @@ public class PerformanceController {
 		return ResponseEntity.ok(performanceService.getPerformances(pageable));
 	}
 
-	@Operation(summary = "공연 단건 조회")
+	@Operation(summary = "공연 단건 조회", description = "isWished: 로그인 사용자가 찜한 공연인지 여부. 비로그인이면 false.")
 	@GetMapping("/{id}")
-	public ResponseEntity<PerformanceResponse> getPerformance(@PathVariable Long id) {
-		return ResponseEntity.ok(performanceService.getPerformance(id));
+	public ResponseEntity<PerformanceResponse> getPerformance(
+			@PathVariable Long id,
+			@AuthenticationPrincipal Long userId) {
+		return ResponseEntity.ok(performanceService.getPerformance(id, userId));
 	}
 
 	@Operation(summary = "공연 검색/필터")
