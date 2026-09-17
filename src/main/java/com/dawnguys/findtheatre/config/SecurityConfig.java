@@ -35,6 +35,11 @@ public class SecurityConfig {
 			"/api/users/signup"
 	};
 
+	// 로그인 여부와 무관하게 누구나 볼 수 있어야 하는 공개 조회 API.
+	private static final String[] PUBLIC_API_PATHS = {
+			"/api/theatres/**"
+	};
+
 	@Bean
 	public PasswordEncoder passwordEncoder() {
 		return new BCryptPasswordEncoder();
@@ -47,6 +52,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(SWAGGER_PATHS).permitAll()
 						.requestMatchers(PUBLIC_PATHS).permitAll()
+						.requestMatchers(PUBLIC_API_PATHS).permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(exception -> exception
 						.authenticationEntryPoint(jwtAuthenticationEntryPoint))
