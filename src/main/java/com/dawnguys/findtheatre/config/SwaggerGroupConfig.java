@@ -11,7 +11,7 @@ public class SwaggerGroupConfig {
 	public GroupedOpenApi authGroup() {
 		return GroupedOpenApi.builder()
 				.group("01. 인증-KOPIS")
-				.pathsToMatch("/api/auth/**", "/api/internal/kopis/**")
+				.pathsToMatch("/api/auth/**", "/api/internal/kopis/**", "/api/email/**")
 				.build();
 	}
 

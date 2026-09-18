@@ -1,0 +1,65 @@
+package com.dawnguys.findtheatre.auth.email;
+
+import com.dawnguys.findtheatre.common.exception.BusinessException;
+import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import java.security.SecureRandom;
+import java.time.Duration;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+public class EmailVerificationService {
+
+    private static final String CODE_PREFIX = "email-code:";
+    private static final String VERIFIED_PREFIX = "email-verified:";
+    private static final long CODE_EXPIRATION_MINUTES = 5;
+    private static final long VERIFIED_EXPIRATION_MINUTES = 30;
+
+    private final EmailService emailService;
+    private final RedisTemplate<String, String> redisTemplate;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    public void sendCode(String email) {
+        String code = generateCode();
+        emailService.sendVerificationCode(email, code);
+
+        String key = CODE_PREFIX + email;
+        redisTemplate.opsForValue().set(key, code, Duration.ofMinutes(CODE_EXPIRATION_MINUTES));
+    }
+
+    public void verifyCode(String email, String inputCode) {
+        String key = CODE_PREFIX + email;
+        String savedCode = redisTemplate.opsForValue().get(key);
+
+        if (savedCode == null) {
+            throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
+        }
+
+        if (!savedCode.equals(inputCode)) {
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
+        }
+
+        redisTemplate.delete(key);
+
+        String verifiedKey = VERIFIED_PREFIX + email;
+        redisTemplate.opsForValue().set(verifiedKey, "true", Duration.ofMinutes(VERIFIED_EXPIRATION_MINUTES));
+    }
+
+    public void checkVerified(String email) {
+        String verifiedKey = VERIFIED_PREFIX + email;
+        String verified = redisTemplate.opsForValue().get(verifiedKey);
+
+        if (verified == null) {
+            throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+        }
+
+        redisTemplate.delete(verifiedKey);
+    }
+
+    private String generateCode() {
+        int code = 100000 + secureRandom.nextInt(900000);
+        return String.valueOf(code);
+    }
+}

@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.user;
 
 import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
+import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,8 +43,15 @@ public class UserController {
 	@PatchMapping("/{id}/password")
 	public ResponseEntity<UserResponse> changePassword(
 			@PathVariable Long id,
-			@RequestBody ChangePasswordRequest request) {
+			@Valid @RequestBody ChangePasswordRequest request) {
 		return ResponseEntity.ok(userService.changePassword(id, request));
+	}
+
+	@Operation(summary = "비밀번호 찾기 (재설정)")
+	@PostMapping("/password/reset")
+	public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordResetRequest request) {
+		userService.resetPassword(request);
+		return ResponseEntity.noContent().build();
 	}
 
 	@Operation(summary = "회원 탈퇴")

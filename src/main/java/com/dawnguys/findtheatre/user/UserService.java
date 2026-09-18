@@ -1,8 +1,10 @@
 package com.dawnguys.findtheatre.user;
 
+import com.dawnguys.findtheatre.auth.email.EmailVerificationService;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
+import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
 import lombok.RequiredArgsConstructor;
@@ -16,9 +18,12 @@ public class UserService {
 
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final EmailVerificationService emailVerificationService;
 
 	@Transactional
 	public UserResponse signup(SignupRequest request) {
+		emailVerificationService.checkVerified(request.email());
+
 		if (userRepository.findByEmail(request.email()).isPresent()) {
 			throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
 		}
@@ -39,8 +44,23 @@ public class UserService {
 	@Transactional
 	public UserResponse changePassword(Long id, ChangePasswordRequest request) {
 		User user = findUserById(id);
-		user.changePassword(passwordEncoder.encode(request.password()));
+
+		if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
+			throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
+		}
+
+		user.changePassword(passwordEncoder.encode(request.newPassword()));
 		return UserResponse.from(user);
+	}
+
+	@Transactional
+	public void resetPassword(PasswordResetRequest request) {
+		emailVerificationService.checkVerified(request.email());
+
+		User user = userRepository.findByEmail(request.email())
+				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+
+		user.changePassword(passwordEncoder.encode(request.newPassword()));
 	}
 
 	@Transactional

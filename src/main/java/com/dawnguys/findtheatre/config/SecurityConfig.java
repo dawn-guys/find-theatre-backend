@@ -32,7 +32,10 @@ public class SecurityConfig {
 	private static final String[] PUBLIC_PATHS = {
 			"/api/auth/login",
 			"/api/auth/refresh",
-			"/api/users/signup"
+			"/api/users/signup",
+			"/api/users/password/reset",
+			"/api/email/send",
+			"/api/email/verify"
 	};
 
 	// 로그인 여부와 무관하게 누구나 볼 수 있어야 하는 공개 조회 API.
