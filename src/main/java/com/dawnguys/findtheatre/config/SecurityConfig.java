@@ -1,11 +1,11 @@
 package com.dawnguys.findtheatre.config;
 
-import com.dawnguys.findtheatre.auth.LocalDevAuthenticationFilter;
+import com.dawnguys.findtheatre.auth.JwtAuthenticationEntryPoint;
+import com.dawnguys.findtheatre.auth.JwtAuthenticationFilter;
+import com.dawnguys.findtheatre.auth.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -13,12 +13,15 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
 @EnableWebSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+	private final JwtTokenProvider jwtTokenProvider;
+	private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
 
 	private static final String[] SWAGGER_PATHS = {
 			"/swagger-ui/**",
@@ -27,7 +30,16 @@ public class SecurityConfig {
 			"/swagger-resources/**"
 	};
 
-	private final Environment environment;
+	private static final String[] PUBLIC_PATHS = {
+			"/api/auth/login",
+			"/api/auth/refresh",
+			"/api/users/signup"
+	};
+
+	// 로그인 여부와 무관하게 누구나 볼 수 있어야 하는 공개 조회 API.
+	private static final String[] PUBLIC_API_PATHS = {
+			"/api/theatres/**"
+	};
 
 	@Bean
 	public PasswordEncoder passwordEncoder() {
@@ -42,14 +54,16 @@ public class SecurityConfig {
 						.requestMatchers(SWAGGER_PATHS).permitAll()
 						// 예외 발생 시 포워딩되는 /error까지 막히면 실제 상태코드(400 등) 대신 403이 나간다.
 						.requestMatchers("/error").permitAll()
+						.requestMatchers(PUBLIC_PATHS).permitAll()
+						.requestMatchers(PUBLIC_API_PATHS).permitAll()
 						// 공연 조회는 비로그인 사용자도 가능해야 한다.
 						.requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
-						.anyRequest().authenticated());
-
-		// TODO: JWT 인증이 구현되면 LocalDevAuthenticationFilter와 함께 제거
-		if (environment.acceptsProfiles(Profiles.of("local"))) {
-			http.addFilterBefore(new LocalDevAuthenticationFilter(), AnonymousAuthenticationFilter.class);
-		}
+						.anyRequest().authenticated())
+				.exceptionHandling(exception -> exception
+						.authenticationEntryPoint(jwtAuthenticationEntryPoint))
+				.addFilterBefore(
+						new JwtAuthenticationFilter(jwtTokenProvider),
+						UsernamePasswordAuthenticationFilter.class);
 
 		return http.build();
 	}

@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.auth.dto;
 
-public class TokenResponse {
-
+public record TokenResponse(
+        String accessToken,
+        String refreshToken) {
 }

@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.auth.dto;
 
-public class LoginRequest {
-
+public record LoginRequest(
+        String email,
+        String password) {
 }
