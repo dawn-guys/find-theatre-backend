@@ -6,6 +6,7 @@ import com.dawnguys.findtheatre.auth.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -51,8 +52,12 @@ public class SecurityConfig {
 				.csrf(AbstractHttpConfigurer::disable)
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(SWAGGER_PATHS).permitAll()
+						// 예외 발생 시 포워딩되는 /error까지 막히면 실제 상태코드(400 등) 대신 403이 나간다.
+						.requestMatchers("/error").permitAll()
 						.requestMatchers(PUBLIC_PATHS).permitAll()
 						.requestMatchers(PUBLIC_API_PATHS).permitAll()
+						// 공연 조회는 비로그인 사용자도 가능해야 한다.
+						.requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(exception -> exception
 						.authenticationEntryPoint(jwtAuthenticationEntryPoint))

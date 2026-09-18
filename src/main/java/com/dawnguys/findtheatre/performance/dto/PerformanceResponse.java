@@ -19,8 +19,9 @@ public record PerformanceResponse(
         String ageLimit,
         List<String> cast,
         List<TicketingSiteInfo> ticketingSites,
-        TheatreInfo theatre) {
-    public static PerformanceResponse from(Performance performance) {
+        TheatreInfo theatre,
+        boolean isWished) {
+    public static PerformanceResponse of(Performance performance, boolean isWished) {
         return new PerformanceResponse(
                 performance.getId(),
                 performance.getName(),
@@ -35,7 +36,8 @@ public record PerformanceResponse(
                 performance.getTicketingSites().stream()
                         .map(TicketingSiteInfo::from)
                         .toList(),
-                TheatreInfo.from(performance.getTheatre()));
+                TheatreInfo.from(performance.getTheatre()),
+                isWished);
     }
 
     private static List<String> parseCast(String cast) {

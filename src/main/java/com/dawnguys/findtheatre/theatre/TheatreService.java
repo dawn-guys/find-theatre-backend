@@ -28,7 +28,8 @@ public class TheatreService {
 	@Transactional(readOnly = true)
 	public List<PerformanceResponse> getPerformancesByTheatre(Long theatreId) {
 		return performanceRepository.findByTheatreId(theatreId).stream()
-				.map(PerformanceResponse::from)
+				// 극장별 공연 목록은 비로그인도 조회 가능한 API라 찜 여부는 항상 false.
+				.map(performance -> PerformanceResponse.of(performance, false))
 				.toList();
 	}
 
