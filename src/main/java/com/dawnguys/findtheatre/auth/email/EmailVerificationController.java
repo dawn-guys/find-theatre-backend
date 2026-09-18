@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.auth.email;
 
 import com.dawnguys.findtheatre.auth.email.dto.EmailSendRequest;
+import com.dawnguys.findtheatre.auth.email.dto.EmailSendResponse;
 import com.dawnguys.findtheatre.auth.email.dto.EmailVerifyRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,9 +23,9 @@ public class EmailVerificationController {
 
     @Operation(summary = "인증코드 발송")
     @PostMapping("/send")
-    public ResponseEntity<Void> sendCode(@Valid @RequestBody EmailSendRequest request) {
-        emailVerificationService.sendCode(request.email());
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<EmailSendResponse> sendCode(@Valid @RequestBody EmailSendRequest request) {
+        long expirationSeconds = emailVerificationService.sendCode(request.email());
+        return ResponseEntity.ok(new EmailSendResponse(expirationSeconds));
     }
 
     @Operation(summary = "인증코드 확인")

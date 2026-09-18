@@ -16,17 +16,20 @@ public class EmailVerificationService {
     private static final String VERIFIED_PREFIX = "email-verified:";
     private static final long CODE_EXPIRATION_MINUTES = 5;
     private static final long VERIFIED_EXPIRATION_MINUTES = 30;
+    private static final long CODE_EXPIRATION_SECONDS = CODE_EXPIRATION_MINUTES * 60;
 
     private final EmailService emailService;
     private final RedisTemplate<String, String> redisTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public void sendCode(String email) {
+    public long sendCode(String email) {
         String code = generateCode();
         emailService.sendVerificationCode(email, code);
 
         String key = CODE_PREFIX + email;
         redisTemplate.opsForValue().set(key, code, Duration.ofMinutes(CODE_EXPIRATION_MINUTES));
+
+        return CODE_EXPIRATION_SECONDS;
     }
 
     public void verifyCode(String email, String inputCode) {
