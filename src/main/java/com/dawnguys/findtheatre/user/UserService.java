@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.user;
 
+import com.dawnguys.findtheatre.auth.AuthService;
 import com.dawnguys.findtheatre.auth.email.EmailVerificationService;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
@@ -12,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class UserService {
         private final UserRepository userRepository;
         private final PasswordEncoder passwordEncoder;
         private final EmailVerificationService emailVerificationService;
+        private final AuthService authService;
 
         @Transactional
         public UserResponse signup(SignupRequest request) {
@@ -55,6 +59,14 @@ public class UserService {
                 }
 
                 user.changePassword(passwordEncoder.encode(request.newPassword()));
+
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                                authService.logout(id);
+                        }
+                });
+
                 return UserResponse.from(user);
         }
 
@@ -70,6 +82,14 @@ public class UserService {
                 }
 
                 user.changePassword(passwordEncoder.encode(request.newPassword()));
+
+                Long userId = user.getId();
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                                authService.logout(userId);
+                        }
+                });
         }
 
         @Transactional
@@ -81,6 +101,7 @@ public class UserService {
                 }
 
                 userRepository.delete(user);
+                authService.logout(id);
         }
 
         private User findUserById(Long id) {

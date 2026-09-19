@@ -11,10 +11,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,18 +34,20 @@ public class UserController {
                 return ResponseEntity.status(HttpStatus.CREATED).body(userService.signup(request));
         }
 
-        @Operation(summary = "회원 단건 조회")
-        @GetMapping("/{id}")
-        public ResponseEntity<UserResponse> getUser(@PathVariable Long id) {
-                return ResponseEntity.ok(userService.getUser(id));
+        @Operation(summary = "내 정보 조회")
+        @GetMapping("/me")
+        public ResponseEntity<UserResponse> getMe(Authentication authentication) {
+                Long userId = (Long) authentication.getPrincipal();
+                return ResponseEntity.ok(userService.getUser(userId));
         }
 
         @Operation(summary = "비밀번호 변경")
-        @PatchMapping("/{id}/password")
+        @PatchMapping("/me/password")
         public ResponseEntity<UserResponse> changePassword(
-                        @PathVariable Long id,
+                        Authentication authentication,
                         @Valid @RequestBody ChangePasswordRequest request) {
-                return ResponseEntity.ok(userService.changePassword(id, request));
+                Long userId = (Long) authentication.getPrincipal();
+                return ResponseEntity.ok(userService.changePassword(userId, request));
         }
 
         @Operation(summary = "비밀번호 찾기 (재설정)")
@@ -56,11 +58,12 @@ public class UserController {
         }
 
         @Operation(summary = "회원 탈퇴")
-        @DeleteMapping("/{id}")
+        @DeleteMapping("/me")
         public ResponseEntity<Void> deleteUser(
-                        @PathVariable Long id,
+                        Authentication authentication,
                         @Valid @RequestBody DeleteUserRequest request) {
-                userService.deleteUser(id, request);
+                Long userId = (Long) authentication.getPrincipal();
+                userService.deleteUser(userId, request);
                 return ResponseEntity.noContent().build();
         }
 }
