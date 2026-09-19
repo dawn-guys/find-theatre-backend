@@ -11,4 +11,9 @@ public record EmailVerifyRequest(
         @NotBlank(message = "인증코드는 필수입니다.")
         String code
 ) {
+    public EmailVerifyRequest {
+        if (email != null) {
+            email = email.toLowerCase();
+        }
+    }
 }
