@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
@@ -24,7 +25,14 @@ public class TheatreController {
 
 	@Operation(summary = "지도 마커용 극장 목록 조회")
 	@GetMapping
-	public List<TheatreMapResponse> getTheatresForMap() {
+	public List<TheatreMapResponse> getTheatresForMap(
+			@RequestParam(required = false) Double swLat,
+			@RequestParam(required = false) Double swLng,
+			@RequestParam(required = false) Double neLat,
+			@RequestParam(required = false) Double neLng) {
+		if (swLat != null && swLng != null && neLat != null && neLng != null) {
+			return theatreService.getForMapInBounds(swLat, swLng, neLat, neLng);
+		}
 		return theatreService.getAllForMap();
 	}
 
