@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.auth.email.dto;
 
+import com.dawnguys.findtheatre.common.util.EmailNormalizer;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -11,4 +12,7 @@ public record EmailVerifyRequest(
         @NotBlank(message = "인증코드는 필수입니다.")
         String code
 ) {
+    public EmailVerifyRequest {
+        email = EmailNormalizer.normalize(email);
+    }
 }

@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.common.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,5 +29,13 @@ public class GlobalExceptionHandler {
 
         log.warn("Validation 실패: {}", message);
         return ResponseEntity.badRequest().body(message);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<String> handleDataIntegrityViolationException(DataIntegrityViolationException e) {
+        log.warn("DB 제약조건 위반: {}", e.getMessage());
+        return ResponseEntity
+                .status(ErrorCode.DATA_CONFLICT.getStatus())
+                .body(ErrorCode.DATA_CONFLICT.getMessage());
     }
 }
