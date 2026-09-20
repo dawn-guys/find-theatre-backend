@@ -13,6 +13,7 @@ public enum ErrorCode {
 
     // Performance
     PERFORMANCE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 공연입니다."),
+    DISTRICT_REQUIRES_AREA(HttpStatus.BAD_REQUEST, "구/군을 선택하려면 시/도를 먼저 선택해야 합니다."),
 
     // Wishlist
     WISHLIST_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 찜한 공연입니다."),
