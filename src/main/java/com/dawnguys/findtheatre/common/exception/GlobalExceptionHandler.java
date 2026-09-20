@@ -33,9 +33,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<String> handleDataIntegrityViolationException(DataIntegrityViolationException e) {
-        log.warn("DB 제약 조건 위반: {}", e.getMessage());
+        log.warn("DB 제약조건 위반: {}", e.getMessage());
         return ResponseEntity
-                .status(ErrorCode.DUPLICATE_EMAIL.getStatus())
-                .body(ErrorCode.DUPLICATE_EMAIL.getMessage());
+                .status(ErrorCode.DATA_CONFLICT.getStatus())
+                .body(ErrorCode.DATA_CONFLICT.getMessage());
     }
 }

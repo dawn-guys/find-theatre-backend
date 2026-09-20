@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.auth.email.dto;
 
+import com.dawnguys.findtheatre.common.util.EmailNormalizer;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -9,8 +10,6 @@ public record EmailSendRequest(
         String email
 ) {
     public EmailSendRequest {
-        if (email != null) {
-            email = email.toLowerCase();
-        }
+        email = EmailNormalizer.normalize(email);
     }
 }
