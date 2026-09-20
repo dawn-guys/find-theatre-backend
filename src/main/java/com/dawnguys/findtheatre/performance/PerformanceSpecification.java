@@ -23,14 +23,8 @@ public class PerformanceSpecification {
                 predicates.add(root.get("genre").in(condition.genres()));
             }
 
-            // area/district는 Performance 자체 필드가 아니라 연관된 Theatre의 sido/gugun을 기준으로 검색한다.
-            // 두 조건이 같은 소스(Theatre)에서 나와야 "시/도 선택 -> 그 안의 구만 필터링" 같은 계층 관계가 항상 일치한다.
             if (condition.areas() != null && !condition.areas().isEmpty()) {
-                predicates.add(root.get("theatre").get("sido").in(condition.areas()));
-            }
-
-            if (condition.districts() != null && !condition.districts().isEmpty()) {
-                predicates.add(root.get("theatre").get("gugun").in(condition.districts()));
+                predicates.add(root.get("area").in(condition.areas()));
             }
 
             if (condition.state() != null && !condition.state().isBlank()) {
