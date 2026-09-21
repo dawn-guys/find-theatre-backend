@@ -36,15 +36,15 @@ public class PerformanceController {
                 return ResponseEntity.ok(performanceService.getPerformances(pageable));
         }
 
-	      // 로그인은 선택이지만, 토큰을 보내야 isWished가 채워지므로 자물쇠를 붙인다.
-	      @Operation(summary = "공연 단건 조회", description = "로그인 선택. isWished: 로그인 사용자가 찜한 공연인지 여부. 비로그인이면 false.")
-      	@SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
-      	@GetMapping("/{id}")
-      	public ResponseEntity<PerformanceResponse> getPerformance(
-			  @PathVariable Long id,
-			  @AuthenticationPrincipal Long userId) {
-            		return ResponseEntity.ok(performanceService.getPerformance(id, userId));
-	      }
+        // 로그인은 선택이지만, 토큰을 보내야 isWished가 채워지므로 자물쇠를 붙인다.
+        @Operation(summary = "공연 단건 조회", description = "로그인 선택. isWished: 로그인 사용자가 찜한 공연인지 여부. 비로그인이면 false.")
+        @SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
+        @GetMapping("/{id}")
+        public ResponseEntity<PerformanceResponse> getPerformance(
+                        @PathVariable Long id,
+                        @AuthenticationPrincipal Long userId) {
+                return ResponseEntity.ok(performanceService.getPerformance(id, userId));
+        }
 
         @Operation(summary = "공연 검색/필터")
         @GetMapping("/search")
