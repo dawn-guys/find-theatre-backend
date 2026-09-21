@@ -81,9 +81,13 @@ public class UserService {
                 User user = userRepository.findByEmail(request.email())
                                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-                // 소셜 로그인 전용 계정은 기존 비밀번호가 없어 비교 대상이 없다.
-                // 이 경우 동일 비밀번호 검증을 건너뛰고, 새 비밀번호를 그대로 설정한다.
-                if (user.getPassword() != null && passwordEncoder.matches(request.newPassword(), user.getPassword())) {
+                // 비밀번호 찾기/변경은 일반(LOCAL) 회원가입 계정만 지원한다.
+                // 소셜 로그인 계정은 비밀번호 자체를 갖지 않으며, 소셜 로그인으로만 이용한다.
+                if (user.getPassword() == null) {
+                        throw new BusinessException(ErrorCode.NO_PASSWORD_SET);
+                }
+
+                if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
                         throw new BusinessException(ErrorCode.SAME_AS_OLD_PASSWORD);
                 }
 
@@ -104,9 +108,13 @@ public class UserService {
 
                 // 소셜 로그인 전용 계정은 비밀번호가 없어 확인할 방법이 없다.
                 // 이미 JWT 인증을 통과한 상태이므로, 비밀번호가 있는 계정만 추가로 비밀번호 확인을 요구한다.
-                if (user.getPassword() != null
-                                && !passwordEncoder.matches(request.password(), user.getPassword())) {
-                        throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
+                // request.password()가 null일 수 있으므로(DeleteUserRequest는 @NotBlank 없음),
+                // passwordEncoder.matches()에 null을 넘기지 않도록 먼저 null 체크를 한다.
+                if (user.getPassword() != null) {
+                        if (request.password() == null
+                                        || !passwordEncoder.matches(request.password(), user.getPassword())) {
+                                throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
+                        }
                 }
 
                 userRepository.delete(user);

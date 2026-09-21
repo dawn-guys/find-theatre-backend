@@ -10,7 +10,7 @@ public enum ErrorCode {
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 사용자입니다."),
     INVALID_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
-    NO_PASSWORD_SET(HttpStatus.BAD_REQUEST, "소셜 로그인 계정은 설정된 비밀번호가 없습니다. 비밀번호 찾기로 비밀번호를 설정해주세요."),
+    NO_PASSWORD_SET(HttpStatus.BAD_REQUEST, "소셜 로그인으로 가입한 계정이라 비밀번호가 없습니다."),
 
     // Performance
     PERFORMANCE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 공연입니다."),
