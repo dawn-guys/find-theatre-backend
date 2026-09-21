@@ -1,9 +1,11 @@
 package com.dawnguys.findtheatre.performance;
 
+import com.dawnguys.findtheatre.config.SwaggerConfig;
 import com.dawnguys.findtheatre.performance.dto.PerformanceListResponse;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
 import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,7 +35,9 @@ public class PerformanceController {
 		return ResponseEntity.ok(performanceService.getPerformances(pageable));
 	}
 
-	@Operation(summary = "공연 단건 조회", description = "isWished: 로그인 사용자가 찜한 공연인지 여부. 비로그인이면 false.")
+	// 로그인은 선택이지만, 토큰을 보내야 isWished가 채워지므로 자물쇠를 붙인다.
+	@Operation(summary = "공연 단건 조회", description = "로그인 선택. isWished: 로그인 사용자가 찜한 공연인지 여부. 비로그인이면 false.")
+	@SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
 	@GetMapping("/{id}")
 	public ResponseEntity<PerformanceResponse> getPerformance(
 			@PathVariable Long id,

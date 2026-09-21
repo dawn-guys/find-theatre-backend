@@ -3,7 +3,9 @@ package com.dawnguys.findtheatre.auth;
 import com.dawnguys.findtheatre.auth.dto.LoginRequest;
 import com.dawnguys.findtheatre.auth.dto.RefreshTokenRequest;
 import com.dawnguys.findtheatre.auth.dto.TokenResponse;
+import com.dawnguys.findtheatre.config.SwaggerConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -37,6 +39,7 @@ public class AuthController {
 	}
 
 	@Operation(summary = "로그아웃")
+	@SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
 	@PostMapping("/logout")
 	public ResponseEntity<Void> logout(Authentication authentication) {
 		Long userId = (Long) authentication.getPrincipal();
