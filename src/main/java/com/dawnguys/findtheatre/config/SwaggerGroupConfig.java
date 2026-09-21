@@ -8,34 +8,42 @@ import org.springframework.context.annotation.Configuration;
 public class SwaggerGroupConfig {
 
 	@Bean
-	public GroupedOpenApi authGroup() {
+	public GroupedOpenApi allGroup() {
 		return GroupedOpenApi.builder()
-				.group("01. 인증-KOPIS")
-				.pathsToMatch("/api/auth/**", "/api/internal/kopis/**", "/api/email/**")
+				.group("00. 전체")
+				.pathsToMatch("/api/**")
 				.build();
 	}
 
 	@Bean
-	public GroupedOpenApi userPerformanceGroup() {
+	public GroupedOpenApi authUserGroup() {
 		return GroupedOpenApi.builder()
-				.group("02. User-Performance")
-				.pathsToMatch("/api/users/**", "/api/performances/**")
+				.group("01. 인증·회원")
+				.pathsToMatch("/api/auth/**", "/api/email/**", "/api/users/**")
 				.build();
 	}
 
 	@Bean
-	public GroupedOpenApi wishlistCalendarGroup() {
+	public GroupedOpenApi performanceGroup() {
 		return GroupedOpenApi.builder()
-				.group("03. Wishlist-캘린더")
-				.pathsToMatch("/api/wishlists/**", "/api/calendar/**")
+				.group("02. 공연")
+				.pathsToMatch("/api/performances/**")
 				.build();
 	}
 
 	@Bean
 	public GroupedOpenApi theatreGroup() {
 		return GroupedOpenApi.builder()
-				.group("04. Theatre-지도")
+				.group("03. 극장·지도")
 				.pathsToMatch("/api/theatres/**")
+				.build();
+	}
+
+	@Bean
+	public GroupedOpenApi wishlistGroup() {
+		return GroupedOpenApi.builder()
+				.group("04. 찜")
+				.pathsToMatch("/api/wishlists/**")
 				.build();
 	}
 
