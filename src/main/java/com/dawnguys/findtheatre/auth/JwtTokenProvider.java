@@ -50,6 +50,11 @@ public class JwtTokenProvider {
         return Long.valueOf(claims.getSubject());
     }
 
+    public Date getIssuedAt(String token) {
+        Claims claims = parseClaims(token);
+        return claims.getIssuedAt();
+    }
+
     public boolean validateToken(String token) {
         try {
             parseClaims(token);

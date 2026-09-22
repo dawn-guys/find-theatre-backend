@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.config;
 
+import com.dawnguys.findtheatre.auth.AuthService;
 import com.dawnguys.findtheatre.auth.JwtAuthenticationEntryPoint;
 import com.dawnguys.findtheatre.auth.JwtAuthenticationFilter;
 import com.dawnguys.findtheatre.auth.JwtTokenProvider;
@@ -24,6 +25,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
         private final JwtTokenProvider jwtTokenProvider;
+        private final AuthService authService;
         private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
         private final CustomOAuth2UserService customOAuth2UserService;
         private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
@@ -39,6 +41,7 @@ public class SecurityConfig {
         private static final String[] PUBLIC_PATHS = {
                         "/api/auth/login",
                         "/api/auth/refresh",
+                        "/api/auth/oauth/exchange",
                         "/api/users/signup",
                         "/api/users/password/reset",
                         "/api/email/send",
@@ -56,35 +59,35 @@ public class SecurityConfig {
                         "/login/oauth2/**"
         };
 
-		@Bean
-		public static PasswordEncoder passwordEncoder() {
-    	    return new BCryptPasswordEncoder();
-		}
+        @Bean
+        public static PasswordEncoder passwordEncoder() {
+                return new BCryptPasswordEncoder();
+        }
 
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
                 http
-                        .csrf(AbstractHttpConfigurer::disable)
-                        .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(SWAGGER_PATHS).permitAll()
-                          // 예외 발생 시 포워딩되는 /error까지 막히면 실제 상태코드(400 등) 대신 403이 나간다.
-                        .requestMatchers("/error").permitAll()
-                        .requestMatchers(PUBLIC_PATHS).permitAll()
-                        .requestMatchers(PUBLIC_API_PATHS).permitAll()
-                        .requestMatchers(OAUTH2_PATHS).permitAll()
-                          // 공연 조회는 비로그인 사용자도 가능해야 한다.
-                        .requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
-                        .anyRequest().authenticated())
-                        .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(jwtAuthenticationEntryPoint))
-                        .oauth2Login(oauth2 -> oauth2
-                        .userInfoEndpoint(userInfo -> userInfo
-                        .userService(customOAuth2UserService))
-                        .successHandler(oAuth2LoginSuccessHandler)
-                        .failureHandler(oAuth2LoginFailureHandler))
-                        .addFilterBefore(
-                        new JwtAuthenticationFilter(jwtTokenProvider),
-                        UsernamePasswordAuthenticationFilter.class);
+                                .csrf(AbstractHttpConfigurer::disable)
+                                .authorizeHttpRequests(auth -> auth
+                                                .requestMatchers(SWAGGER_PATHS).permitAll()
+                                                // 예외 발생 시 포워딩되는 /error까지 막히면 실제 상태코드(400 등) 대신 403이 나간다.
+                                                .requestMatchers("/error").permitAll()
+                                                .requestMatchers(PUBLIC_PATHS).permitAll()
+                                                .requestMatchers(PUBLIC_API_PATHS).permitAll()
+                                                .requestMatchers(OAUTH2_PATHS).permitAll()
+                                                // 공연 조회는 비로그인 사용자도 가능해야 한다.
+                                                .requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
+                                                .anyRequest().authenticated())
+                                .exceptionHandling(exception -> exception
+                                                .authenticationEntryPoint(jwtAuthenticationEntryPoint))
+                                .oauth2Login(oauth2 -> oauth2
+                                                .userInfoEndpoint(userInfo -> userInfo
+                                                                .userService(customOAuth2UserService))
+                                                .successHandler(oAuth2LoginSuccessHandler)
+                                                .failureHandler(oAuth2LoginFailureHandler))
+                                .addFilterBefore(
+                                                new JwtAuthenticationFilter(jwtTokenProvider, authService),
+                                                UsernamePasswordAuthenticationFilter.class);
 
                 return http.build();
         }
