@@ -1,6 +1,8 @@
 package com.dawnguys.findtheatre.theatre;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 public class TheatreController {
 
 	private final TheatreService theatreService;
+	private final TheatreRepository theatreRepository;
 
 	@Operation(summary = "지도 마커용 극장 목록 조회")
 	@GetMapping
@@ -52,5 +55,4 @@ public class TheatreController {
 			@RequestParam Double lng) {
 		return theatreService.searchTheatres(keyword, lat, lng);
 	}
-
 }

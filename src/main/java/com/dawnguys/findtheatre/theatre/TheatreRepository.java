@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface TheatreRepository extends JpaRepository<Theatre, Long> {
     List<Theatre> findByName(String name);
@@ -30,4 +31,31 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
 
         String getGugun();
     }
+
+    @Query(value = """
+            SELECT * FROM theatres t
+            WHERE t.latitude BETWEEN :swLat AND :neLat
+            AND t.longitude BETWEEN :swLng AND :neLng
+            ORDER BY ST_Distance(
+                ST_MakePoint(t.longitude, t.latitude)::geography,
+                ST_MakePoint(:lng, :lat)::geography)
+            """, nativeQuery = true)
+    List<Theatre> findByBoundsOrderByDistance(
+        @Param("swLat") double swLat, @Param("neLat") double neLat,
+        @Param("swLng") double swLng, @Param("neLng") double neLng,
+        @Param("lat") double lat, @Param("lng") double lng
+    );
+
+    @Query(value = """
+            SELECT * FROM theatres t
+            WHERE t.id in :ids
+            ORDER BY ST_Distance(
+                ST_MakePoint(t.longitude, t.latitude)::geography,
+                ST_MakePoint(:lng, :lat)::geography
+                )
+            """, nativeQuery = true)
+    List<Theatre> findByIdInOrderByDistance(
+        @Param("ids") List<Long> ids,
+        @Param("lat") double lat, @Param("lng") double lng
+    );
 }
