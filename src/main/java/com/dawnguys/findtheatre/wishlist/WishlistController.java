@@ -1,8 +1,10 @@
 package com.dawnguys.findtheatre.wishlist;
 
+import com.dawnguys.findtheatre.config.SwaggerConfig;
 import com.dawnguys.findtheatre.wishlist.dto.WishlistResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "Wishlist", description = "공연 찜(좋아요) API - 로그인 필요")
+@SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/wishlists")
 @RequiredArgsConstructor

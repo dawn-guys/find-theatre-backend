@@ -4,8 +4,12 @@ import com.dawnguys.findtheatre.auth.dto.LoginRequest;
 import com.dawnguys.findtheatre.auth.dto.OAuthExchangeRequest;
 import com.dawnguys.findtheatre.auth.dto.RefreshTokenRequest;
 import com.dawnguys.findtheatre.auth.dto.TokenResponse;
+import com.dawnguys.findtheatre.config.SwaggerConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -24,8 +28,9 @@ public class AuthController {
 
 	@Operation(summary = "로그인")
 	@PostMapping("/login")
-	public ResponseEntity<TokenResponse> login(@RequestBody LoginRequest request) {
-		return ResponseEntity.ok(authService.login(request));
+	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+		String clientIp = httpRequest.getRemoteAddr();
+		return ResponseEntity.ok(authService.login(request, clientIp));
 	}
 
 	@Operation(summary = "토큰 재발급")
@@ -35,6 +40,7 @@ public class AuthController {
 	}
 
 	@Operation(summary = "로그아웃")
+	@SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
 	@PostMapping("/logout")
 	public ResponseEntity<Void> logout(Authentication authentication) {
 		Long userId = (Long) authentication.getPrincipal();

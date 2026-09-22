@@ -1,11 +1,13 @@
 package com.dawnguys.findtheatre.user;
 
+import com.dawnguys.findtheatre.config.SwaggerConfig;
 import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
 import com.dawnguys.findtheatre.user.dto.DeleteUserRequest;
 import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +37,7 @@ public class UserController {
         }
 
         @Operation(summary = "내 정보 조회")
+        @SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
         @GetMapping("/me")
         public ResponseEntity<UserResponse> getMe(Authentication authentication) {
                 Long userId = (Long) authentication.getPrincipal();
@@ -42,6 +45,7 @@ public class UserController {
         }
 
         @Operation(summary = "비밀번호 변경")
+        @SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
         @PatchMapping("/me/password")
         public ResponseEntity<UserResponse> changePassword(
                         Authentication authentication,
@@ -58,6 +62,7 @@ public class UserController {
         }
 
         @Operation(summary = "회원 탈퇴")
+        @SecurityRequirement(name = SwaggerConfig.BEARER_AUTH)
         @DeleteMapping("/me")
         public ResponseEntity<Void> deleteUser(
                         Authentication authentication,
