@@ -29,9 +29,11 @@ public class TheatreController {
 			@RequestParam(required = false) Double swLat,
 			@RequestParam(required = false) Double swLng,
 			@RequestParam(required = false) Double neLat,
-			@RequestParam(required = false) Double neLng) {
+			@RequestParam(required = false) Double neLng,
+			@RequestParam(required = false) Double lat,
+			@RequestParam(required = false) Double lng) {
 		if (swLat != null && swLng != null && neLat != null && neLng != null) {
-			return theatreService.getForMapInBounds(swLat, swLng, neLat, neLng);
+			return theatreService.getForMapInBounds(swLat, swLng, neLat, neLng, lat, lng);
 		}
 		return theatreService.getAllForMap();
 	}
@@ -40,6 +42,15 @@ public class TheatreController {
 	@GetMapping("/{id}/performances")
 	public List<PerformanceResponse> getPerformancesByTheatre(@PathVariable Long id) {
 		return theatreService.getPerformancesByTheatre(id);
+	}
+
+	@Operation(summary = "극장/공연명 검색")
+	@GetMapping("/search")
+	public List<TheatreMapResponse> searchTheatres(
+			@RequestParam String keyword,
+			@RequestParam Double lat,
+			@RequestParam Double lng) {
+		return theatreService.searchTheatres(keyword, lat, lng);
 	}
 
 }

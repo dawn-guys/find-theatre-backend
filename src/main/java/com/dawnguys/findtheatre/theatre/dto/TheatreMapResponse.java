@@ -19,17 +19,20 @@ public class TheatreMapResponse {
 
     private final int performanceCount;
 
+    private final boolean isNearest;
 
-    private TheatreMapResponse(Long id, String name, Double latitude, Double longitude, int performanceCount) {
+
+    private TheatreMapResponse(Long id, String name, Double latitude, Double longitude, int performanceCount, boolean isNearest) {
         this.id = id;
         this.name = name;
         this.latitude = latitude;
         this.longitude = longitude;
         this.performanceCount = performanceCount;
+        this.isNearest = isNearest;
     }
 
-    public static TheatreMapResponse of(Theatre theatre, List<Performance> performances) {
+    public static TheatreMapResponse of(Theatre theatre, List<Performance> performances, boolean isNearest) {
         return new TheatreMapResponse(theatre.getId(), theatre.getName(), theatre.getLatitude(),
-                theatre.getLongitude(), performances.size());
+                theatre.getLongitude(), performances.size(), isNearest);
     }
 }
