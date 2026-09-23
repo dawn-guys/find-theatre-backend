@@ -5,6 +5,7 @@ import com.dawnguys.findtheatre.auth.JwtAuthenticationFilter;
 import com.dawnguys.findtheatre.auth.JwtTokenProvider;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -26,6 +27,11 @@ public class SecurityConfig {
 
 	private final JwtTokenProvider jwtTokenProvider;
 	private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+
+	// 환경(로컬/운영)마다 프론트 주소가 다르므로, 코드에 직접 적지 않고
+	// application-{profile}.yml의 app.cors.allowed-origins에서 읽어온다.
+	@Value("${app.cors.allowed-origins}")
+	private String allowedOrigins;
 
 	private static final String[] SWAGGER_PATHS = {
 			"/swagger-ui/**",
@@ -53,12 +59,12 @@ public class SecurityConfig {
 		return new BCryptPasswordEncoder();
 	}
 
-	// 프론트 개발 서버 주소만 명시적으로 허용한다. "*"로 전체 허용하면
+	// 프론트 주소는 환경별 설정 파일에서 주입받는다. "*"로 전체 허용하면
 	// Authorization 헤더가 실린 요청까지 아무 출처에서나 허용하게 되어 위험하다.
 	@Bean
 	public CorsConfigurationSource corsConfigurationSource() {
 		CorsConfiguration configuration = new CorsConfiguration();
-		configuration.setAllowedOrigins(List.of("http://localhost:3000"));
+		configuration.setAllowedOrigins(List.of(allowedOrigins.split(",")));
 		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE"));
 		configuration.setAllowedHeaders(List.of("*"));
 		configuration.setAllowCredentials(true);
@@ -75,11 +81,9 @@ public class SecurityConfig {
 				.cors(cors -> cors.configurationSource(corsConfigurationSource()))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(SWAGGER_PATHS).permitAll()
-						// 예외 발생 시 포워딩되는 /error까지 막히면 실제 상태코드(400 등)대신 403이 나간다.
 						.requestMatchers("/error").permitAll()
 						.requestMatchers(PUBLIC_PATHS).permitAll()
 						.requestMatchers(PUBLIC_API_PATHS).permitAll()
-						// 공연 조회는 비로그인 사용자도 가능해야 한다.
 						.requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(exception -> exception
