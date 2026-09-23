@@ -41,4 +41,19 @@ public enum ErrorCode {
         this.status = status;
         this.message = message;
     }
+
+    // RFC 9457 "type" 필드용 슬러그. PERFORMANCE_NOT_FOUND -> "performance-not-found"
+    public String getCode() {
+        return name().toLowerCase().replace("_", "-");
+    }
+
+    // RFC 9457 "title" 필드용. PERFORMANCE_NOT_FOUND -> "Performance Not Found"
+    public String getTitle() {
+        String[] words = name().toLowerCase().split("_");
+        StringBuilder sb = new StringBuilder();
+        for (String word : words) {
+            sb.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1)).append(" ");
+        }
+        return sb.toString().trim();
+    }
 }
