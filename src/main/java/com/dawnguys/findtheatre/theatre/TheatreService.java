@@ -79,13 +79,15 @@ public class TheatreService {
 
 	@Transactional(readOnly = true) //
 	public List<TheatreMapResponse> searchTheatres(String keyword, Double lat, Double lng) {
-		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(keyword);
+		String normalizedKeyword = keyword.replaceAll("\\s+", "");
+
+		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(normalizedKeyword);
 
 		PerformanceSearchCondition condition = new PerformanceSearchCondition(keyword, null,  null, null, null, null, null);
 		List<Performance> matchedPerformances = performanceRepository.findAll(PerformanceSpecification.from(condition));
 
 		List<Theatre> byPerformance = matchedPerformances.stream().map(Performance::getTheatre).toList();
-		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(keyword, keyword);
+		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(normalizedKeyword, normalizedKeyword);
 
 		Set<Long> seenIds = new HashSet<>();
 		List<Theatre> merged = new ArrayList<>();
@@ -108,8 +110,11 @@ public class TheatreService {
 
 		List<Long> mergedIds = merged.stream().map(Theatre::getId).toList();
 
-		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(mergedIds, lat, lng);
+		if (mergedIds.isEmpty()) {
+			return List.of();
+		}
 
+		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(mergedIds, lat, lng);
 
 		return buildMapResponses(sorted);
 	}
