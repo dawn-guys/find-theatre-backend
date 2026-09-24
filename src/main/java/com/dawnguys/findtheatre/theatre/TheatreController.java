@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
+import com.dawnguys.findtheatre.theatre.dto.TheatreSearchResponse;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,7 +23,6 @@ import lombok.RequiredArgsConstructor;
 public class TheatreController {
 
 	private final TheatreService theatreService;
-	private final TheatreRepository theatreRepository;
 
 	@Operation(summary = "지도 마커용 극장 목록 조회")
 	@GetMapping
@@ -47,7 +47,7 @@ public class TheatreController {
 
 	@Operation(summary = "극장/공연명 검색")
 	@GetMapping("/search")
-	public List<TheatreMapResponse> searchTheatres(
+	public TheatreSearchResponse searchTheatres(
 			@RequestParam String keyword,
 			@RequestParam Double lat,
 			@RequestParam Double lng) {

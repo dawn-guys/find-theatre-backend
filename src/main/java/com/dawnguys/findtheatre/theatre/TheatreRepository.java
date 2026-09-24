@@ -16,7 +16,7 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
 
     List<Theatre> findByLatitudeBetweenAndLongitudeBetween(Double swLat, Double neLat, Double swLng, Double neLng); // 사각형  화면 좌표
                                                                                                                     
-    List<Theatre> findByNameContainingIgnoreCase(String keyword);          
+    List<Theatre> findByNameContainingIgnoreCase(String keyword);
     
     List<Theatre> findBySidoContainingOrGugunContaining(String sidoKeyword, String gugunKeyword);
                                                                                                                     

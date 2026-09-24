@@ -11,6 +11,9 @@ import java.util.ArrayList;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dawnguys.findtheatre.external.map.GeocodingClient;
+import com.dawnguys.findtheatre.external.map.dto.NaverGeocodeAddress;
+import com.dawnguys.findtheatre.theatre.dto.TheatreSearchResponse;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
 import com.dawnguys.findtheatre.performance.PerformanceSpecification;
@@ -26,6 +29,7 @@ public class TheatreService {
 
     private final TheatreRepository theatreRepository;
 	private final PerformanceRepository performanceRepository;
+	private final GeocodingClient geocodingClient;
 
 
 	
@@ -78,7 +82,7 @@ public class TheatreService {
 	}
 
 	@Transactional(readOnly = true) //
-	public List<TheatreMapResponse> searchTheatres(String keyword, Double lat, Double lng) {
+	public TheatreSearchResponse searchTheatres(String keyword, Double lat, Double lng) {
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
 
 		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(normalizedKeyword);
@@ -111,11 +115,18 @@ public class TheatreService {
 		List<Long> mergedIds = merged.stream().map(Theatre::getId).toList();
 
 		if (mergedIds.isEmpty()) {
-			return List.of();
+			List<NaverGeocodeAddress> addresses = geocodingClient.geocode(keyword);
+			if (!addresses.isEmpty()) {
+				NaverGeocodeAddress first = addresses.get(0);
+				Double geoLat = Double.parseDouble(first.getY());
+				Double geoLng = Double.parseDouble(first.getX());
+				return TheatreSearchResponse.location(geoLat, geoLng);
+			}
+			return TheatreSearchResponse.theatres(List.of());
 		}
 
 		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(mergedIds, lat, lng);
 
-		return buildMapResponses(sorted);
+		return TheatreSearchResponse.theatres(buildMapResponses(sorted));
 	}
 }
