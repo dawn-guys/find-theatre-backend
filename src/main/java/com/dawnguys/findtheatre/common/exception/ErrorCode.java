@@ -21,6 +21,14 @@ public enum ErrorCode {
     WISHLIST_NOT_FOUND(HttpStatus.NOT_FOUND, "찜하지 않은 공연입니다."),
     WISHLIST_PERIOD_CONFLICT(HttpStatus.BAD_REQUEST, "month와 date는 함께 사용할 수 없습니다."),
 
+    // Theatre
+    THEATRE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 극장입니다."),
+    INVALID_BOUNDS(HttpStatus.BAD_REQUEST, "잘못된 지도 범위입니다."),
+    INVALID_COORDINATE(HttpStatus.BAD_REQUEST, "잘못된 좌표입니다."),
+    EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "검색어를 입력해주세요."),
+    GEOCODING_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "위치 검색에 실패했습니다. 잠시 후 다시 시도해주세요."),
+    
+
     // Auth
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 리프레시 토큰입니다."),
