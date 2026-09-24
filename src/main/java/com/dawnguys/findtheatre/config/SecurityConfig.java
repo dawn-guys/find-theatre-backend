@@ -4,6 +4,7 @@ import com.dawnguys.findtheatre.auth.JwtAuthenticationEntryPoint;
 import com.dawnguys.findtheatre.auth.JwtAuthenticationFilter;
 import com.dawnguys.findtheatre.auth.JwtTokenProvider;
 import java.util.List;
+import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -64,7 +65,11 @@ public class SecurityConfig {
 	@Bean
 	public CorsConfigurationSource corsConfigurationSource() {
 		CorsConfiguration configuration = new CorsConfiguration();
-		configuration.setAllowedOrigins(List.of(allowedOrigins.split(",")));
+		// 여러 주소를 쉼표로 구분해 넣을 때("a.com, b.com") 공백이 남으면
+		// 그 주소만 조용히 CORS가 막힐 수 있어 trim으로 제거한다.
+		configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
+				.map(String::trim)
+				.toList());
 		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE"));
 		configuration.setAllowedHeaders(List.of("*"));
 		configuration.setAllowCredentials(true);
