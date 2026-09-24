@@ -16,7 +16,11 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
 
     List<Theatre> findByLatitudeBetweenAndLongitudeBetween(Double swLat, Double neLat, Double swLng, Double neLng); // 사각형  화면 좌표
                                                                                                                     
-    List<Theatre> findByNameContainingIgnoreCase(String keyword);
+    @Query("""
+        SELECT t FROM Theatre t
+        WHERE UPPER(function('REPLACE', t.name, ' ', '')) LIKE UPPER(CONCAT('%', :keyword, '%'))
+        """)
+    List<Theatre> findByNameContainingIgnoreCase(@Param("keyword") String keyword); //지도 검색//
     
     List<Theatre> findBySidoContainingOrGugunContaining(String sidoKeyword, String gugunKeyword);
                                                                                                                     
@@ -31,7 +35,7 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
 
         String getGugun();
     }
-
+    // 화면 안에서 극장들을 사용자 위치기준 가장 가까운 순으로 정렬
     @Query(value = """
             SELECT * FROM theatres t
             WHERE t.latitude BETWEEN :swLat AND :neLat
@@ -45,7 +49,7 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
         @Param("swLng") double swLng, @Param("neLng") double neLng,
         @Param("lat") double lat, @Param("lng") double lng
     );
-
+    // 검색된 극장id목록을 사용자 위치기준 가장 가까운 순으로 정렬
     @Query(value = """
             SELECT * FROM theatres t
             WHERE t.id in :ids

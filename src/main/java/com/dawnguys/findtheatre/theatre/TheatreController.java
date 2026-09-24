@@ -45,7 +45,7 @@ public class TheatreController {
 		return theatreService.getPerformancesByTheatre(id);
 	}
 
-	@Operation(summary = "극장/공연명 검색")
+	@Operation(summary = "극장/공연명/지역 통합 검색")
 	@GetMapping("/search")
 	public TheatreSearchResponse searchTheatres(
 			@RequestParam String keyword,

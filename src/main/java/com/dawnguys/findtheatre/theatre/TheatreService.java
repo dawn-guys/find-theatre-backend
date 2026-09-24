@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.ArrayList;
 
 import org.springframework.stereotype.Service;
@@ -18,13 +19,16 @@ import com.dawnguys.findtheatre.external.map.dto.NaverGeocodeAddress;
 import com.dawnguys.findtheatre.theatre.dto.TheatreSearchResponse;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
-import com.dawnguys.findtheatre.performance.PerformanceSpecification;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
-import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+
+
+
+@Slf4j 
 @Service
 @RequiredArgsConstructor
 public class TheatreService {
@@ -95,7 +99,7 @@ public class TheatreService {
 
 	// 지도 검색: 극장명/공연명/지역(시·구·군)에 매칭되는 극장을 동시에 찾아 합친 뒤 거리순 정렬.
 	// 매칭 결과가 없으면 검색어를 지역명으로 간주해 Geocoding 시도 (주소 검색 fallback).
-	@Transactional(readOnly = true) //
+	
 	public TheatreSearchResponse searchTheatres(String keyword, Double lat, Double lng) {
 		validateCoordinate(lat, lng);
 
@@ -107,38 +111,27 @@ public class TheatreService {
 
 		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(normalizedKeyword);
 
-		PerformanceSearchCondition condition = new PerformanceSearchCondition(keyword, null,  null, null, null, null, null);
-		List<Performance> matchedPerformances = performanceRepository.findAll(PerformanceSpecification.from(condition));
-
-		List<Theatre> byPerformance = matchedPerformances.stream().map(Performance::getTheatre).toList();
+		List<Long> theatreIdsFromPerformance = performanceRepository.findDistinctTheatreIdByNameContaining(normalizedKeyword);
 		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(normalizedKeyword, normalizedKeyword);
 
-		Set<Long> seenIds = new HashSet<>();
-		List<Theatre> merged = new ArrayList<>();
+		Set<Long> mergedIds = new LinkedHashSet<>();
 
 		for (Theatre theatre : byName) {
-			if (seenIds.add(theatre.getId())) {
-				merged.add(theatre);
-			}
+			mergedIds.add(theatre.getId());
 		}
-		for (Theatre theatre : byPerformance) {
-			if (seenIds.add(theatre.getId())) {
-				merged.add(theatre);
-			}
+		for (Long id : theatreIdsFromPerformance) {
+			mergedIds.add(id);
 		}
 		for (Theatre theatre : byRegion) {
-			if (seenIds.add(theatre.getId())) {
-				merged.add(theatre);
-			}
+			mergedIds.add(theatre.getId());
 		}
-
-		List<Long> mergedIds = merged.stream().map(Theatre::getId).toList();
 
 		if (mergedIds.isEmpty()) {
 			List<NaverGeocodeAddress> addresses;
 			try {
 				addresses = geocodingClient.geocode(keyword);
 			} catch (Exception e) {
+				log.warn("Gecoding 실패: keyword={}", keyword, e);
 				throw new BusinessException(ErrorCode.GEOCODING_FAILED);
 			}
 			if (!addresses.isEmpty()) {
@@ -150,7 +143,7 @@ public class TheatreService {
 			return TheatreSearchResponse.theatres(List.of());
 		}
 
-		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(mergedIds, lat, lng);
+		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(new ArrayList<>(mergedIds), lat, lng);
 
 		return TheatreSearchResponse.theatres(buildMapResponses(sorted));
 	}
