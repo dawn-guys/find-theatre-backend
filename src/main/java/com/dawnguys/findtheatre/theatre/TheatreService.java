@@ -31,15 +31,14 @@ public class TheatreService {
 	private final PerformanceRepository performanceRepository;
 	private final GeocodingClient geocodingClient;
 
-
-	
+	// 지도에 표시할 모든 극장을 가지고옴
 	@Transactional(readOnly = true)
 	public List<TheatreMapResponse> getAllForMap() {
 		List<Theatre> theatres = theatreRepository.findAll(); 
 		return buildMapResponses(theatres);
 	}
-	// 지도에 표시할 모든 극장을 가지고옴
-
+	
+	// 보여지는 화면에 표시할 극장을 가져옴
 	@Transactional(readOnly = true)
 	public List<TheatreMapResponse> getForMapInBounds(Double swLat, Double swLng, Double neLat, Double neLng, Double lat, Double lng) {
 		List<Theatre> theatres;
@@ -52,8 +51,7 @@ public class TheatreService {
 		return buildMapResponses(theatres);
 	}
 
-	// 보여지는 화면에 표시할 극장을 가져옴
-
+	// 극장:[공연1],[공연2] 형식으로 그루핑된 데이터를 가지고 옴. 첫화면과 검색시 현재 사용자 위치정보기반으로 가장 가까운 극장 호출
 	private List<TheatreMapResponse> buildMapResponses(List<Theatre> theatres) {
 		List<Long> theatreIds = theatres.stream().map(Theatre::getId).toList(); 
 		LocalDate today = PerformanceStatus.today();
@@ -71,8 +69,8 @@ public class TheatreService {
 				performancesByTheatreId.getOrDefault(theatre.getId(), List.of()),
 				theatre.getId().equals(nearestTheatreId))).toList();
 	}
-	// 극장:[공연1],[공연2] 형식으로 그루핑된 데이터를 가지고 옴. 첫화면과 검색시 현재 사용자 위치정보기반으로 가장 가까운 극장 호출
-
+	
+	//티케팅사이트에 관련된 n+1 이슈 수정 코드(극장에 있는 티케팅사이트를 LAZY로 가져오는게 아닌 한번에 가져옴)
 	@Transactional(readOnly = true)
 	public List<PerformanceResponse> getPerformancesByTheatre(Long theatreId) {
 		return performanceRepository.findByTheatreIdWithTicketingSites(theatreId).stream()
@@ -81,6 +79,8 @@ public class TheatreService {
 				.toList();
 	}
 
+	// 지도 검색: 극장명/공연명/지역(시·구·군)에 매칭되는 극장을 동시에 찾아 합친 뒤 거리순 정렬.
+	// 매칭 결과가 없으면 검색어를 지역명으로 간주해 Geocoding 시도 (주소 검색 fallback).
 	@Transactional(readOnly = true) //
 	public TheatreSearchResponse searchTheatres(String keyword, Double lat, Double lng) {
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
@@ -129,4 +129,5 @@ public class TheatreService {
 
 		return TheatreSearchResponse.theatres(buildMapResponses(sorted));
 	}
+	
 }
