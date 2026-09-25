@@ -38,17 +38,17 @@
 git clone https://github.com/dawn-guys/find-theatre-backend.git
 cd find-theatre-backend
 
-# 로컬 DB/캐시 실행
+# 환경변수 파일 생성 (Compose와 Spring Boot가 함께 읽음)
+cp .env.example .env
+
+# 로컬 DB/캐시 실행 (PostGIS, Valkey)
 docker compose up -d
 
-# 환경설정 파일 생성
-cp src/main/resources/application-local.yml.example src/main/resources/application-local.yml
-
-# 애플리케이션 실행
+# 애플리케이션 실행 (local 프로필 자동 적용)
 ./gradlew bootRun
 ```
 
-`application-local.yml`의 `kopis.api-key` 값은 팀 Notion을 참고해 채워주세요. 나머지 값은 기본값 그대로 사용 가능합니다.
+`.env`는 그대로 두어도 앱이 뜹니다. 소셜 로그인·이메일·KOPIS·지도 등 기능별 키는 팀 Notion을 참고해 채워주세요. IDE로 실행할 때는 Active profiles에 `local`을 지정합니다. 자세한 내용은 [로컬 개발 환경 설정 가이드](docs/docker/local-setup-guide.md)를 참고하세요.
 
 ### 실행 확인
 
@@ -59,8 +59,10 @@ cp src/main/resources/application-local.yml.example src/main/resources/applicati
 
 ```bash
 docker compose stop      # 컨테이너 중지 (데이터 유지)
-docker compose down -v   # 컨테이너 및 데이터 완전 삭제
+docker compose down      # 컨테이너 삭제 (데이터 유지)
 ```
+
+> ⚠️ `docker compose down -v`는 DB 데이터(pgdata 볼륨)까지 완전히 삭제합니다. 데이터를 지우려는 경우에만 사용하세요.
 
 ## 프로젝트 구조
 
@@ -116,11 +118,15 @@ chore: springdoc-openapi 버전 업데이트
 | 증상                             | 해결                                                                 |
 | -------------------------------- | -------------------------------------------------------------------- |
 | `Connection refused`             | `docker compose up -d`로 DB 컨테이너 실행 여부 확인                  |
-| `password authentication failed` | `application-local.yml`과 `docker-compose.yml`의 계정 정보 일치 확인 |
+| `password authentication failed` | 셸에 `DB_PASSWORD` 등이 export돼 있으면 `.env`보다 우선함. [가이드](docs/docker/local-setup-guide.md#문제-해결) 참고 |
+| `Could not resolve placeholder`  | `.env` 누락 또는 IDE에 `local` 프로필 미지정                         |
 | Gradle 실행 오류                 | JDK 21 설치 및 적용 여부 확인                                        |
 
 ## 관련 문서
 
+- [로컬 개발 환경 설정 가이드](docs/docker/local-setup-guide.md)
+- [환경변수와 프로필](docs/docker/configuration.md)
+- [실행 환경 구성 문서 모음 (로컬·개발·운영)](docs/docker/README.md)
 - [KOPIS 공연 데이터 로컬 적재 가이드](docs/kopis-import-guide.md)
 
 상세 문서는 팀 Notion에서 관리합니다.

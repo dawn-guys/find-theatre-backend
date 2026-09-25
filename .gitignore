@@ -39,14 +39,12 @@ out/
 !.vscode/extensions.json
 
 ### 민감정보 / 환경설정 ###
+# 비밀값은 .env(로컬)나 서버 환경 파일에만 둔다. application-prod.yml은 비밀 없는 버전을 커밋한다.
 .env
 application-local.yml
-application-prod.yml
 
 ### 로그 ###
 *.log
 
 ### OS ###
 .DS_Store
-
-application-local.yml

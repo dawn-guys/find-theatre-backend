@@ -60,18 +60,33 @@
 - Compose의 필수값(`:?`) 처리가 병합되면 `.env`가 없는 팀원은 pull 직후 `docker compose up`이 실패한다. 01(프로필 기본값 제거 포함)과 함께 병합하고, 병합 시점에 팀에 전환 안내를 공유한다.
 - 되돌릴 때는 PR을 revert하고 백업한 `application-local.yml`을 복원한 뒤 Valkey 컨테이너를 다시 만든다. 볼륨과 계정 값은 바꾸지 않았으므로 DB 데이터는 영향이 없지만, 전환 중 `ddl-auto: update`로 바뀐 스키마는 되돌아가지 않는다.
 
+## 진행 상황
+
+**상태: 구현 완료, 커밋 전** (2026-09-25, 브랜치 `chore/docker-local-env`). 01과 함께 병합한다.
+
+| 할 일 | 상태 | 비고 |
+| --- | --- | --- |
+| 1. Compose 정리 | 완료 | `platform`, `127.0.0.1` 바인딩, Valkey `requirepass`, healthcheck(`CMD-SHELL`, PONG 검사) |
+| 2. `.env.example` | 완료 | 팀 공용 로컬 값(DB 계정, 로컬 JWT, 메일 발송 계정)은 채움. OAuth는 `change-me` 자리표시자(비어 있으면 앱이 안 뜸) |
+| 3. 가이드와 팀 전환 | 완료 | `docs/docker/local-setup-guide.md`로 옮겨 다시 작성, README·KOPIS·네이버 지도 가이드 갱신 |
+| 병합 시 팀 공지 | 대기 | 병합 시점에 `local-setup-guide.md`의 "기존 방식에서 옮기기"를 공유 |
+
+- 검증 환경: 원격 Docker 엔진(linux/amd64)에서 새 볼륨으로 실행. 포트는 `DB_PORT`·`REDIS_PORT`를 기본값이 아닌 값으로 바꿔 확인했다.
+- 검증 중 발견: 셸에 `export DB_PASSWORD=...`(다른 프로젝트용)가 있으면 Compose가 `.env` 대신 그 값으로 DB 볼륨을 초기화한다. 가이드·`configuration.md` 트러블슈팅에 반영했다.
+
 ## 확인 체크리스트
 
-- [ ] `.env` 작성 후 `docker compose config --quiet`가 오류 없이 끝난다. 전체 `config` 출력은 비밀번호가 노출되므로 공유하지 않는다.
-- [ ] 필수 변수가 셸과 `.env` 어디에도 없으면 `docker compose up -d`가 안내 메시지와 함께 실패한다.
-- [ ] `docker compose ps`에서 `postgres`, `redis`가 모두 healthy이고, 포트가 `127.0.0.1`에만 바인딩돼 있다.
-- [ ] `docker compose exec postgres psql -U <사용자> -d <DB명> -c "SELECT postgis_full_version();"`가 PostGIS 버전을 출력한다.
-- [ ] Valkey가 인증 없는 명령을 `NOAUTH`로 거부하고, 비밀번호를 넘긴 `valkey-cli ping`은 `PONG`을 출력한다.
-- [ ] Valkey 컨테이너의 `REDISCLI_AUTH`를 틀린 값으로 바꾸면 healthcheck가 unhealthy가 된다.
-- [ ] 이미지 태그, `pgdata` 볼륨, `container_name`이 유지됐다.
-- [ ] 기존 볼륨이 있는 환경에서 `.env.example`을 그대로 복사한 `.env`로 기존 데이터에 접속된다.
-- [ ] 새 체크아웃에서 `.env.example` 복사 → 값 입력 → `docker compose up -d` → `./gradlew bootRun` 순서로 앱이 뜨고, 로그인(refresh token 저장)과 `http://localhost:8080/v3/api-docs`가 동작한다.
-- [ ] `DB_PORT`를 바꿔도 Compose와 앱이 같은 포트를 쓴다.
-- [ ] DB·Valkey를 띄운 상태에서 `./gradlew test`가 통과한다.
-- [ ] README·로컬 가이드·KOPIS 가이드의 실행 순서와 서비스 이름이 일치하고, 직접 설치 경로가 남아 있지 않다.
-- [ ] 변경 파일에 실제 비밀값이나 개인 `.env`가 없다.
+- [x] `.env` 작성 후 `docker compose config --quiet`가 오류 없이 끝난다. 전체 `config` 출력은 비밀번호가 노출되므로 공유하지 않는다.
+- [x] 필수 변수가 셸과 `.env` 어디에도 없으면 `docker compose up -d`가 안내 메시지와 함께 실패한다. (`.env에 DB_NAME이 필요합니다 (cp .env.example .env)` 확인)
+- [x] `docker compose ps`에서 `postgres`, `redis`가 모두 healthy이고, 포트가 `127.0.0.1`에만 바인딩돼 있다. (다른 기기에서 두 포트 접속 차단도 확인)
+- [x] `docker compose exec postgres psql -U <사용자> -d <DB명> -c "SELECT postgis_full_version();"`가 PostGIS 버전을 출력한다. (3.6)
+- [x] Valkey가 인증 없는 명령을 `NOAUTH`로 거부하고, 비밀번호를 넘긴 `valkey-cli ping`은 `PONG`을 출력한다.
+- [x] Valkey 컨테이너의 `REDISCLI_AUTH`를 틀린 값으로 바꾸면 healthcheck가 unhealthy가 된다. (healthcheck 명령이 틀린 값에서 종료 코드 1을 반환함을 확인)
+- [x] 이미지 태그, `pgdata` 볼륨, `container_name`이 유지됐다.
+- [x] 기존 볼륨이 있는 환경에서 `.env.example`을 그대로 복사한 `.env`로 기존 데이터에 접속된다. (`main`의 변경 전 Compose로 볼륨을 만들고 데이터·PostGIS 값을 넣은 뒤, 새 Compose와 `.env.example` 값으로 같은 볼륨에 다시 붙어 TCP 비밀번호 로그인과 데이터 조회를 확인. 포트만 25432로 바꿔 실행)
+- [x] 새 체크아웃에서 `.env.example` 복사 → 값 입력 → `docker compose up -d` → `./gradlew bootRun` 순서로 앱이 뜨고, `http://localhost:8080/v3/api-docs`가 동작한다. (`application-local.yml` 없는 복사본에서 확인. 빈 DB에 테이블 자동 생성, 로그인 시도 기록이 Valkey에 인증을 거쳐 저장됨. 실제 로그인 후 refresh token 저장은 계정이 없어 미확인)
+- [x] `DB_PORT`를 바꿔도 Compose와 앱이 같은 포트를 쓴다.
+- [x] DB·Valkey를 띄운 상태에서 `./gradlew test`가 통과한다. (5개 통과)
+- [x] README·로컬 가이드·KOPIS 가이드의 실행 순서와 서비스 이름이 일치하고, 직접 설치 경로가 남아 있지 않다.
+- [x] 변경 파일에 실제 비밀값이나 개인 `.env`가 없다. (`.env.example`의 값은 기존에 문서·Compose에 공개돼 있던 로컬 전용 값뿐)
+- [ ] IDE 실행 구성(Active profiles `local`)으로 실행된다. — 미확인(01에서 넘어온 항목)

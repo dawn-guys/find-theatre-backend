@@ -6,8 +6,8 @@
 
 | 순서 | 문서 | 범위 | 상태 |
 | --- | --- | --- | --- |
-| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 계획 |
-| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 계획 |
+| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 구현 완료, 커밋 전 |
+| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 구현 완료, 커밋 전 |
 | 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 계획 |
 | 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (도메인 없음, DB는 Docker) | 계획 |
 | 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·도메인 미정) | 결정 대기 |
@@ -19,8 +19,8 @@
 
 | 문서 | 대상 | 작성하는 계획 |
 | --- | --- | --- |
-| `configuration.md` | 모두 | 01 |
-| `local-setup-guide.md` | 팀원 로컬 | 02 (기존 `docs/local-setup-guide.md`를 링크와 함께 이동) |
+| [configuration.md](configuration.md) | 모두 | 01 (작성 완료) |
+| [local-setup-guide.md](local-setup-guide.md) | 팀원 로컬 | 02 (기존 `docs/local-setup-guide.md`를 옮겨 다시 작성함) |
 | `server-deploy-guide.md` | 개발·운영 서버 | 04에서 작성, 05에서 운영 차이 추가 |
 
 개발 서버와 운영 서버는 절차가 같고 값만 다르므로 가이드를 하나로 두고 "환경별 차이" 표로 관리한다. 인프라가 달라지면(예: 운영만 관리형 DB) 해당 섹션만 나눈다.
@@ -50,7 +50,7 @@
 | Flyway 도입 | 운영 DB 생성 전에 결정 | 05 |
 | 개발 서버 백업 생략 | 계정·찜·수작업 데이터를 버려도 되는지 팀 결정. 결정 전까지는 간단한 정기 백업 | 04 |
 | 프로필 누락 시 시작 실패 검사 | 검사 코드 추가 / 시작 로그 확인으로 대신 | 01 |
-| OAuth 콜백·CORS 주소 | 팀 공유값 `http://localhost:3000/oauth/callback`을 프론트 라우트와 대조해 확정 | 01 |
+| OAuth 콜백·CORS 주소 | 팀 공유값 `http://localhost:3000/oauth/callback`을 로컬 기본값으로 반영함. 프론트(Next.js, 로컬 체크아웃 `da49ba3`)에 해당 경로가 아직 없어 프론트 담당과 확정 필요 | 01 |
 
 ## 공통 원칙
 

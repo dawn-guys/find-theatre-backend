@@ -5,32 +5,10 @@ KOPIS Open API에서 공연 데이터를 가져와 로컬 DB(`performances`, `th
 ## 사전 준비
 
 1. `feature/kopis-performance-import` 브랜치 (또는 이후 머지된 `main`)
-2. 로컬 PostgreSQL, Redis 실행 중이어야 함
-   - `docker compose up -d`로 띄우거나, 로컬에 직접 설치한 Postgres/Redis를 써도 됩니다.
-3. `src/main/resources/application-local.yml` 준비 (`.gitignore` 대상이라 각자 만들어야 함)
+2. [로컬 개발 환경 설정 가이드](docker/local-setup-guide.md)대로 `.env`를 만들고 `docker compose up -d`로 DB·캐시를 띄웁니다.
+3. `.env`의 `KOPIS_API_KEY`에 발급받은 키를 넣습니다(팀 Notion 참고). `kopis.base-url`은 `application.yml`에 이미 있습니다.
 
-   ```yaml
-   spring:
-     datasource:
-       url: jdbc:postgresql://localhost:5432/<db명>
-       username: <db계정>
-       password: <db비밀번호>
-       driver-class-name: org.postgresql.Driver
-     jpa:
-       hibernate:
-         ddl-auto: update
-
-   kopis:
-     base-url: http://kopis.or.kr/openApi/restful
-     api-key: <발급받은 키, 팀 Notion 참고>
-   ```
-
-   `db계정`/`db비밀번호`에 해당하는 role과 database가 로컬 Postgres에 없다면 먼저 만들어야 합니다.
-
-   ```bash
-   psql -d postgres -c "CREATE ROLE <db계정> WITH LOGIN PASSWORD '<db비밀번호>';"
-   psql -d postgres -c "CREATE DATABASE <db명> OWNER <db계정>;"
-   ```
+   테이블은 `local` 프로필의 `ddl-auto: update`가 자동으로 만듭니다.
 
 ## 실행 방법
 
@@ -64,8 +42,8 @@ KOPIS Open API에서 공연 데이터를 가져와 로컬 DB(`performances`, `th
 | --- | --- |
 | `경고: KOPIS 호출 실패(시도 N/5), X초 후 재시도`가 반복됨 | 정상 동작입니다 — 차단 감지 후 자동 재시도 중입니다. 최대 약 31분까지는 기다려보세요. |
 | `KOPIS 호출 실패로 적재를 중단합니다`가 뜨고 앱이 멈춤 | 재시도(5회)까지 다 실패한 것입니다. 시간을 두고(수십 분~) 다시 실행하세요. 재실행해도 이미 저장된 건 건너뛰므로 안전합니다. |
-| `relation "performances" does not exist` 등 스키마 관련 오류 | `ddl-auto: update`인지 확인. 그래도 안 되면 DB를 비우고 처음부터 다시 띄워보세요. |
-| DB 연결 오류 (`password authentication failed`, `role ... does not exist`) | 위 "사전 준비"의 role/database 생성 명령을 다시 확인하세요. |
+| `relation "performances" does not exist` 등 스키마 관련 오류 | `local` 프로필이 켜져 있는지 확인하세요(`--spring.profiles.active=local,kopis-import`). local 프로필에서만 `ddl-auto: update`가 적용됩니다. |
+| DB 연결 오류 (`password authentication failed` 등) | [로컬 개발 환경 설정 가이드의 문제 해결](docker/local-setup-guide.md#문제-해결)을 참고하세요. |
 
 ## 참고
 

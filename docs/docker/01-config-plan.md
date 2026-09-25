@@ -59,14 +59,33 @@
 - `application-local.yml`에 같은 키가 남아 있으면 그 값이 공통 설정의 placeholder보다 우선하므로, placeholder 도입만으로는 기존 팀원의 로컬 실행이 깨지지 않는다.
 - 프로필 기본값 제거는 IDE로 실행하던 팀원에게 영향을 준다. 02와 함께 병합하고 전환 안내에 포함한다.
 
+## 진행 상황
+
+**상태: 구현 완료, 커밋 전** (2026-09-25, 브랜치 `chore/docker-local-env`). 02와 함께 병합한다.
+
+| 할 일 | 상태 | 비고 |
+| --- | --- | --- |
+| 1. 설정 키 대조 | 완료 | 코드의 `@Value`·`@ConfigurationProperties`와 대조 |
+| 2. 환경변수 목록 확정 | 완료 | `configuration.md`. KOPIS·메일·지도 키는 "기능 사용 시"(빈 값 기본), OAuth 값은 Spring Security 때문에 로컬에서도 필수 |
+| 3. 공통 `application.yml` placeholder | 완료 | |
+| 4. 프로필 기본값 제거 | 완료 | `bootRun`만 `local` 기본. **시작 실패 검사 코드는 미결정**(README 미정 결정) |
+| 5. 테스트 프로필 명시 | 완료 | |
+| 6. local 전용 블록 | 완료 | `ddl-auto: update`, CORS·OAuth 콜백 local 기본값 |
+| 7. dev·prod 프로필 파일 | 완료 | `application-prod.yml`은 비밀 없는 버전을 새로 작성 |
+| 8. `.env` 작성 규칙 | 완료 | `configuration.md`에 기재. `.env.example` 반영은 02 |
+| 9. `configuration.md` 작성 | 완료 | |
+
+- 변경 전 기준선: `main`에서도 `FindTheatreApplicationTests`가 `app.oauth2.redirect-uri` 누락으로 실패했다. 이번 변경으로 해결됐다.
+
 ## 확인 체크리스트
 
-- [ ] 코드의 필수 설정(`app.cors.allowed-origins`, `app.oauth2.redirect-uri`, `jwt.*`, OAuth registration 등)이 모두 변수 목록이나 커밋된 설정에 있다.
-- [ ] 공통 설정에 `localhost`가 하드코딩되지 않았다(기본값으로만 존재).
-- [ ] 저장소에 비밀값이 없다: DB·Valkey 비밀번호, JWT 비밀키, KOPIS 키, OAuth client secret, 메일 비밀번호, 지도 키.
-- [ ] 커밋한 `application-prod.yml`이 새로 작성한 파일이고 비밀값이 없다.
-- [ ] 프로필 없이 jar를 실행하면 local 블록이 적용되지 않는다(`ddl-auto`가 `validate`).
-- [ ] `./gradlew bootRun`과 IDE 실행 구성에서 `local` 프로필로 뜬다.
-- [ ] `FindTheatreApplicationTests`가 `@ActiveProfiles("local")`로 통과한다.
-- [ ] `APP_OAUTH2_REDIRECT_URI` 로컬 값을 프론트 라우트와 대조했다.
-- [ ] `configuration.md`와 `.env.example`의 변수 목록이 일치한다.
+- [x] 코드의 필수 설정(`app.cors.allowed-origins`, `app.oauth2.redirect-uri`, `jwt.*`, OAuth registration 등)이 모두 변수 목록이나 커밋된 설정에 있다.
+- [x] 공통 설정에 `localhost`가 하드코딩되지 않았다(기본값으로만 존재).
+- [x] 저장소에 비밀값이 없다: DB·Valkey 비밀번호, JWT 비밀키, KOPIS 키, OAuth client secret, 메일 비밀번호, 지도 키.
+- [x] 커밋할 `application-prod.yml`이 새로 작성한 파일이고 비밀값이 없다.
+- [x] 프로필 없이 jar를 실행하면 local 설정이 적용되지 않는다. (`default` 프로필로 뜨고 `application-local.yml`·local 블록 값이 쓰이지 않음을 확인)
+- [x] `./gradlew bootRun`에서 `local` 프로필로 뜨고 `.env` 값을 읽는다. (`/v3/api-docs` 200 확인)
+- [ ] IDE 실행 구성에서 Active profiles `local`로 뜬다. (가이드 작성 시 02에서 확인)
+- [x] `FindTheatreApplicationTests`가 `@ActiveProfiles("local")`로 통과한다. (전체 테스트 5개 통과)
+- [ ] `APP_OAUTH2_REDIRECT_URI` 로컬 값을 프론트 라우트와 대조했다. — **대기:** 프론트 퍼블리싱 진행 중. 프론트 저장소(로컬 체크아웃 `da49ba3`)에 `/oauth/callback` 경로가 아직 없음. 경로가 생기면 대조하고, 다르면 local 기본값만 바꾼다. 개발 서버 포트 3000은 CORS 기본값과 일치.
+- [x] `configuration.md`와 `.env.example`의 변수 목록이 일치한다. (02에서 작성, 19개 일치)

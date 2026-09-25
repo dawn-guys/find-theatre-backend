@@ -1,6 +1,4 @@
 kopis:
   base-url: http://kopis.or.kr/openApi/restful
 
-app:
-  cors:
-    allowed-origins: http://localhost:3000
+# app.cors.allowed-origins 등 환경별 값은 공통 application.yml이 환경변수로 받는다(docs/docker/configuration.md).

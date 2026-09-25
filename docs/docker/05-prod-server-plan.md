@@ -51,6 +51,10 @@
 4. 구글·카카오 콘솔에 운영 redirect URI(`https://<도메인>/login/oauth2/code/{google,kakao}`)를 등록하고, `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`를 운영 프론트 주소로 넣는다.
 5. `server-deploy-guide.md`에 운영 환경의 차이(DB, 도메인, 백업)를 "환경별 차이" 표로 추가한다.
 
+## 진행 상황
+
+**상태: 결정 대기.** 결정 1·2·3이 정해진 뒤 진행한다.
+
 ## 확인 체크리스트
 
 - [ ] 운영 DB 방식과 백업 방식이 문서로 확정됐다.
