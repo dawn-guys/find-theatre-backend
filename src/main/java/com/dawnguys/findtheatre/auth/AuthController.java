@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,11 +27,32 @@ public class AuthController {
 
 	private final AuthService authService;
 
+	// 리버스 프록시/로드밸런서 뒤에 배포되면 request.getRemoteAddr()는 프록시 자신의 주소를
+	// 반환해서, IP 기반 로그인 잠금이 사실상 모든 요청을 "같은 IP"로 취급하게 되어 무력화된다.
+	// X-Forwarded-For를 신뢰할지는 실제로 그런 프록시 뒤에 있을 때만 켜야 한다 - 직접 노출된
+	// 서버에서 이 헤더를 그냥 믿으면, 클라이언트가 헤더 값을 마음대로 조작해 매 요청마다
+	// 다른 IP인 척하며 로그인 잠금을 우회할 수 있다. 기본값은 false(직접 노출 기준).
+	@Value("${app.security.trust-forwarded-header:false}")
+	private boolean trustForwardedHeader;
+
 	@Operation(summary = "로그인")
 	@PostMapping("/login")
-	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-		String clientIp = httpRequest.getRemoteAddr();
+	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request,
+			HttpServletRequest httpRequest) {
+		String clientIp = resolveClientIp(httpRequest);
 		return ResponseEntity.ok(authService.login(request, clientIp));
+	}
+
+	private String resolveClientIp(HttpServletRequest request) {
+		if (trustForwardedHeader) {
+			String forwardedFor = request.getHeader("X-Forwarded-For");
+			if (forwardedFor != null && !forwardedFor.isBlank()) {
+				// 여러 프록시를 거치면 "클라이언트, 프록시1, 프록시2" 순으로 콤마 구분되어 오므로
+				// 가장 앞(최초 발신자)의 값만 사용한다.
+				return forwardedFor.split(",")[0].trim();
+			}
+		}
+		return request.getRemoteAddr();
 	}
 
 	@Operation(summary = "토큰 재발급")

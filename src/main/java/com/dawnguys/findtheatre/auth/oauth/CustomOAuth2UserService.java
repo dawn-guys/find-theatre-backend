@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.auth.oauth;
 
+import com.dawnguys.findtheatre.common.util.EmailNormalizer;
 import com.dawnguys.findtheatre.user.AuthProvider;
 import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
@@ -80,10 +81,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             if (email == null || email.isBlank()) {
                 throw new OAuth2AuthenticationException("이메일 정보를 확인할 수 없습니다.");
             }
-            // EmailNormalizer는 fix/security-hardening 브랜치에서 만들어졌고,
-            // 아직 main에 머지되지 않아 이 브랜치에는 없다. main 병합 후
-            // EmailNormalizer.normalize(email)로 교체 예정.
-            return email.toLowerCase();
+            return EmailNormalizer.normalize(email);
         }
 
         if (provider == AuthProvider.KAKAO) {
@@ -97,7 +95,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
                 Object isEmailVerified = accountMap.get("is_email_verified");
                 if (email instanceof String emailStr && !emailStr.isBlank()
                         && Boolean.TRUE.equals(isEmailVerified)) {
-                    return emailStr.toLowerCase();
+                    return EmailNormalizer.normalize(emailStr);
                 }
             }
             return null;
