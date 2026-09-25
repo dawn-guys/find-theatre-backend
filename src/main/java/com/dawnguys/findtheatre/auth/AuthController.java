@@ -51,7 +51,6 @@ public class AuthController {
 				// 주소(클라이언트가 조작할 수 없는 값)를 덧붙인다. 그래서 헤더 안에서
 				// "맨 앞" 값은 클라이언트가 마음대로 써넣을 수 있는 반면, "맨 뒤" 값은
 				// 우리 프록시가 직접 확인한 접속 주소라 믿을 수 있다.
-				// (프록시를 여러 단 거치는 구조라면 신뢰하는 프록시 수만큼 뒤에서 세야 한다.)
 				String[] parts = forwardedFor.split(",");
 				return parts[parts.length - 1].trim();
 			}
