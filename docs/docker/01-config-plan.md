@@ -39,7 +39,7 @@
 4. **프로필 기본값을 제거하고 실행 방식별로 지정한다.** 지금은 공통 설정에 `spring.profiles.active: local`이 있어, 서버에서 프로필 지정을 빠뜨리면 local 설정(`ddl-auto: update` 포함)으로 뜬다.
    - 공통 설정의 `spring.profiles.active`를 제거한다. 지정하지 않으면 Spring은 `default` 프로필로 뜨고 local 블록은 적용되지 않는다(`ddl-auto`는 공통값 `validate`).
    - **로컬 `bootRun`:** `build.gradle`의 `bootRun` 작업에서만 `spring.profiles.active=local`을 기본으로 넘긴다. jar 실행에는 영향이 없다.
-   - **로컬 IDE:** 실행 구성의 Active profiles에 `local`을 지정하는 방법을 가이드에 적는다.
+   - **로컬 IDE:** VS Code는 공유 설정(`.vscode/settings.json`의 `java.debug.settings.vmArgs`)으로 자동 지정한다. IntelliJ는 실행 구성의 Active profiles에 `local`을 지정하는 방법을 가이드에 적는다.
    - **서버:** systemd `ExecStart`에 `--spring.profiles.active=<dev|prod>`를 직접 적는다(04). 환경 파일 값에 의존하지 않는다.
    - `.env`에 프로필을 적는 방식은 쓰지 않는다. Spring의 환경변수 이름 변환(`SPRING_PROFILES_ACTIVE` → `spring.profiles.active`)은 OS 환경변수에만 적용되고, properties로 가져온 `.env`에는 적용된다고 볼 수 없다.
    - **결정 항목:** 활성 프로필이 없으면 앱 시작을 실패시키는 검사 코드를 추가할지 정한다. 추가하지 않으면 서버 체크리스트의 시작 로그 확인(`The following 1 profile is active: "dev"`)으로 대신한다.
@@ -61,7 +61,7 @@
 
 ## 진행 상황
 
-**상태: 구현 완료, 커밋 전** (2026-09-25, 브랜치 `chore/docker-local-env`). 02와 함께 병합한다.
+**상태: 구현 완료, PR 전** (2026-09-25, 브랜치 `chore/docker-local-env`, 커밋 `5bf91c0` + IDE 실행 설정 후속 커밋 예정). 02와 함께 병합한다.
 
 | 할 일 | 상태 | 비고 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@
 - [x] 커밋할 `application-prod.yml`이 새로 작성한 파일이고 비밀값이 없다.
 - [x] 프로필 없이 jar를 실행하면 local 설정이 적용되지 않는다. (`default` 프로필로 뜨고 `application-local.yml`·local 블록 값이 쓰이지 않음을 확인)
 - [x] `./gradlew bootRun`에서 `local` 프로필로 뜨고 `.env` 값을 읽는다. (`/v3/api-docs` 200 확인)
-- [ ] IDE 실행 구성에서 Active profiles `local`로 뜬다. (가이드 작성 시 02에서 확인)
+- [x] IDE 실행 구성에서 `local` 프로필로 뜬다. (VS Code Run 버튼으로 확인: 공유 `.vscode/settings.json`의 `java.debug.settings.vmArgs`가 `-Dspring.profiles.active=local`을 넘기고, 로그에 `The following 1 profile is active: "local"` 표시. IntelliJ는 가이드 안내로 대체)
 - [x] `FindTheatreApplicationTests`가 `@ActiveProfiles("local")`로 통과한다. (전체 테스트 5개 통과)
 - [ ] `APP_OAUTH2_REDIRECT_URI` 로컬 값을 프론트 라우트와 대조했다. — **대기:** 프론트 퍼블리싱 진행 중. 프론트 저장소(로컬 체크아웃 `da49ba3`)에 `/oauth/callback` 경로가 아직 없음. 경로가 생기면 대조하고, 다르면 local 기본값만 바꾼다. 개발 서버 포트 3000은 CORS 기본값과 일치.
 - [x] `configuration.md`와 `.env.example`의 변수 목록이 일치한다. (02에서 작성, 19개 일치)

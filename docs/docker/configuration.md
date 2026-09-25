@@ -62,7 +62,8 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | 실행 방식 | 프로필 지정 |
 | --- | --- |
 | `./gradlew bootRun` | `local`이 자동 지정된다. 다른 프로필은 `--args='--spring.profiles.active=local,kopis-import'`처럼 넘긴다 |
-| IDE 실행 구성 | Active profiles에 `local`을 지정한다 |
+| VS Code | `.vscode/settings.json`의 `java.debug.settings.vmArgs`(`-Dspring.profiles.active=local`)로 자동 지정 |
+| IntelliJ | 실행 구성의 Active profiles에 `local`을 지정한다 |
 | `@SpringBootTest` 테스트 | `@ActiveProfiles("local")` |
 | 서버 jar | systemd `ExecStart`에 `--spring.profiles.active=dev` 또는 `prod` |
 

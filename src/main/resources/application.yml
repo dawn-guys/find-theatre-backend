@@ -28,8 +28,7 @@ spring:
       ddl-auto: validate
     open-in-view: false
     properties:
-      hibernate:
-        format_sql: true
+      "[hibernate.format_sql]": true
 
   mail:
     host: smtp.gmail.com

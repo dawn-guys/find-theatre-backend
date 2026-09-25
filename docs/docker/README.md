@@ -6,8 +6,8 @@
 
 | 순서 | 문서 | 범위 | 상태 |
 | --- | --- | --- | --- |
-| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 구현 완료, 커밋 전 |
-| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 구현 완료, 커밋 전 |
+| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 구현 완료, PR 전 |
+| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 구현 완료, PR 전 |
 | 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 계획 |
 | 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (도메인 없음, DB는 Docker) | 계획 |
 | 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·도메인 미정) | 결정 대기 |
@@ -38,7 +38,7 @@
 | 포트 공개 | Compose 기본 파일부터 모든 포트를 `127.0.0.1`에만 바인딩한다. |
 | Valkey 인증 | 로컬 포함 모든 환경에서 비밀번호를 켠다. |
 | `application-prod.yml` | 비밀 없는 버전을 새로 작성해 커밋한다. |
-| 개발 서버 | 도메인 없이 IP로 운영한다. DB·캐시는 서버에서 Docker로 실행한다. |
+| 개발 서버 | 도메인 없이 IP로 운영한다. DB·캐시는 같은 서버에서 실행한다(Docker, ARM 서버는 DB 직접 설치도 가능). |
 | 이미지 버전 | Java 21, Spring Boot 4.1.1, `postgis/postgis:18-3.6`, `valkey/valkey:8.1.9` 유지 |
 
 ## 미정 결정
@@ -46,6 +46,9 @@
 | 항목 | 선택지 | 결정할 곳 |
 | --- | --- | --- |
 | 운영 DB | 서버 Docker + 서버 밖 자동 백업 / 관리형 DB | 05 |
+| 서버 호스팅 | 개발: Oracle Always Free A1(ARM) 추천 / 운영: 서울 리전 저가 x86 VM(2GB 이상) 추천, 초기에는 AWS 신규 크레딧 활용 가능 | 04·05 |
+| 서버 시간대 | systemd에 `TZ=Asia/Seoul` 적용 여부(`createdAt`이 JVM 기본 시간대를 따름) | 04 |
+| 개발 서버 무료 도메인 | DuckDNS 등 + HTTPS로 구글 로그인 테스트 가능. 리버스 프록시 필요 | 04 |
 | 운영 도메인·HTTPS | 도메인 확정 후 결정 | 05 |
 | Flyway 도입 | 운영 DB 생성 전에 결정 | 05 |
 | 개발 서버 백업 생략 | 계정·찜·수작업 데이터를 버려도 되는지 팀 결정. 결정 전까지는 간단한 정기 백업 | 04 |

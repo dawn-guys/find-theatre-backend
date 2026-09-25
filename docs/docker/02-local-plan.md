@@ -62,7 +62,7 @@
 
 ## 진행 상황
 
-**상태: 구현 완료, 커밋 전** (2026-09-25, 브랜치 `chore/docker-local-env`). 01과 함께 병합한다.
+**상태: 구현 완료, PR 전** (2026-09-25, 브랜치 `chore/docker-local-env`, 커밋 `5bf91c0` + IDE 실행 설정 후속 커밋 예정). 01과 함께 병합한다.
 
 | 할 일 | 상태 | 비고 |
 | --- | --- | --- |
@@ -89,4 +89,6 @@
 - [x] DB·Valkey를 띄운 상태에서 `./gradlew test`가 통과한다. (5개 통과)
 - [x] README·로컬 가이드·KOPIS 가이드의 실행 순서와 서비스 이름이 일치하고, 직접 설치 경로가 남아 있지 않다.
 - [x] 변경 파일에 실제 비밀값이나 개인 `.env`가 없다. (`.env.example`의 값은 기존에 문서·Compose에 공개돼 있던 로컬 전용 값뿐)
-- [ ] IDE 실행 구성(Active profiles `local`)으로 실행된다. — 미확인(01에서 넘어온 항목)
+- [x] IDE로 실행된다. (VS Code Run 버튼으로 `local` 프로필 확인. 01의 같은 항목 참고)
+- [x] Windows에서 체크아웃될 때처럼 CRLF 줄바꿈인 `.env`를 Compose와 Spring이 정상적으로 읽는다. (CRLF `.env`로 Compose 값에 `\r`이 섞이지 않음, 앱의 DB 로그인·Valkey 인증 쓰기 성공 확인)
+- [ ] Windows 팀원이 가이드의 Windows 절차(WSL2·Docker Desktop, PowerShell 명령)로 세팅할 수 있다. — Mac에서는 실행할 수 없어 미확인. Windows 팀원 2명 중 1명이 따라 해 보고 결과를 반영한다.
