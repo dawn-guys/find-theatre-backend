@@ -47,9 +47,13 @@ public class AuthController {
 		if (trustForwardedHeader) {
 			String forwardedFor = request.getHeader("X-Forwarded-For");
 			if (forwardedFor != null && !forwardedFor.isBlank()) {
-				// 여러 프록시를 거치면 "클라이언트, 프록시1, 프록시2" 순으로 콤마 구분되어 오므로
-				// 가장 앞(최초 발신자)의 값만 사용한다.
-				return forwardedFor.split(",")[0].trim();
+				// 리버스 프록시(Nginx 등)는 원래 헤더 값 뒤에 자신이 실제로 연결받은
+				// 주소(클라이언트가 조작할 수 없는 값)를 덧붙인다. 그래서 헤더 안에서
+				// "맨 앞" 값은 클라이언트가 마음대로 써넣을 수 있는 반면, "맨 뒤" 값은
+				// 우리 프록시가 직접 확인한 접속 주소라 믿을 수 있다.
+				// (프록시를 여러 단 거치는 구조라면 신뢰하는 프록시 수만큼 뒤에서 세야 한다.)
+				String[] parts = forwardedFor.split(",");
+				return parts[parts.length - 1].trim();
 			}
 		}
 		return request.getRemoteAddr();
