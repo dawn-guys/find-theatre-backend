@@ -139,8 +139,10 @@ docker compose up -d
 
 # 3) 앱을 한 번 실행해 테이블을 만든 뒤 종료하고, 데이터 넣기
 docker compose cp local-data.sql postgres:/tmp/local-data.sql
-docker compose exec postgres psql -U findtheatre -d findtheatre -f /tmp/local-data.sql
+docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction -U findtheatre -d findtheatre -f /tmp/local-data.sql
 ```
+
+3번에서 오류가 나면 전체가 롤백되어 아무 데이터도 들어가지 않습니다. 오류 메시지(보통 테이블 구조 차이)를 확인한 뒤 다시 실행하세요.
 
 ## 테스트
 

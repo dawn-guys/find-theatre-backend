@@ -88,4 +88,4 @@
 - [x] IDE 실행 구성에서 `local` 프로필로 뜬다. (VS Code Run 버튼으로 확인: 공유 `.vscode/settings.json`의 `java.debug.settings.vmArgs`가 `-Dspring.profiles.active=local`을 넘기고, 로그에 `The following 1 profile is active: "local"` 표시. IntelliJ는 가이드 안내로 대체)
 - [x] `FindTheatreApplicationTests`가 `@ActiveProfiles("local")`로 통과한다. (전체 테스트 5개 통과)
 - [ ] `APP_OAUTH2_REDIRECT_URI` 로컬 값을 프론트 라우트와 대조했다. — **대기:** 프론트 퍼블리싱 진행 중. 프론트 저장소(로컬 체크아웃 `da49ba3`)에 `/oauth/callback` 경로가 아직 없음. 경로가 생기면 대조하고, 다르면 local 기본값만 바꾼다. 개발 서버 포트 3000은 CORS 기본값과 일치.
-- [x] `configuration.md`와 `.env.example`의 변수 목록이 일치한다. (02에서 작성, 19개 일치)
+- [x] `configuration.md`와 `.env.example`의 변수 목록이 일치한다. (02에서 작성, 20개 일치. `.env.example`에서는 local 기본값이 있는 `APP_*` 2개를 주석으로 둠)

@@ -7,7 +7,7 @@
 | 환경 | 값을 두는 곳 | 비고 |
 | --- | --- | --- |
 | 로컬 | 프로젝트 루트 `.env` | `application.yml`이 `optional:file:.env[.properties]`로 읽는다. Git에서 제외됨 |
-| 개발·운영 서버 | 서버 환경 파일(예: `/etc/findtheatre/app.env`) | systemd `EnvironmentFile`로 OS 환경변수로 주입 |
+| 개발·운영 서버 | 서버 환경 파일(예: `/etc/findtheatre/app.env`) | systemd `EnvironmentFile`로 OS 환경변수로 주입. 서버 Compose도 `--env-file`로 같은 파일을 읽는다(04) |
 
 - 우선순위: OS 환경변수 > `.env` > `application.yml`의 기본값. 셸에 같은 이름의 변수가 있으면 `.env`보다 셸 값이 쓰인다.
 - Git에서 제외된 `application-local.yml`에 같은 설정 키가 있으면 그 값이 가장 우선한다. 개인별 로그 레벨 같은 설정만 두고, 아래 변수로 옮긴 값은 남기지 않는다.
@@ -71,11 +71,12 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 
 ## `.env` 작성 규칙
 
-Spring(`.properties` 형식), Docker Compose, systemd가 같은 파일 형식을 읽으므로 모두에서 같게 해석되는 형식만 쓴다.
+Spring(`.properties` 형식), Docker Compose, systemd가 같은 파일 형식을 읽으므로 모두에서 같게 해석되는 형식만 쓴다. 서버 환경 파일도 같은 규칙을 따른다.
 
 - `KEY=value` 한 줄 형식. `export` 접두어를 쓰지 않는다.
 - 값을 따옴표로 감싸지 않는다(Spring은 따옴표를 값의 일부로 읽는다).
 - 값에 `$`를 쓰지 않는다(Compose가 변수로 치환한다).
+- 값에 공백과 `#`을 쓰지 않는다(Compose는 공백 뒤 `#`을 주석으로 본다). 비밀번호는 영문·숫자·`-`·`_`로 만든다.
 
 ## 트러블슈팅
 

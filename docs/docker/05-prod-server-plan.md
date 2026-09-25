@@ -56,6 +56,7 @@
 ## 결정 후 할 일
 
 1. 04의 절차로 서버를 준비한다. 운영 전용 계정·환경 파일을 쓰고, 개발 서버와 **비밀값을 공유하지 않는다**(JWT, DB, Valkey, OAuth client secret).
+   - DB를 직접 설치(apt)로 정했다면 04의 Docker 절차를 쓸 수 없다. `server-deploy-guide.md`에 설치(PostgreSQL 18·PostGIS 3.6), 접속 설정(`listen_addresses = 'localhost'`, `pg_hba.conf`), 스키마 적용(03의 적용 명령), 백업, 재부팅 후 자동 시작 절차를 별도 섹션으로 쓴다. Valkey는 Docker를 그대로 쓸 수 있다.
 2. systemd `ExecStart`에 `--spring.profiles.active=prod`를 적어 실행한다. `application-prod.yml`은 01에서 정한 방식(비밀 없는 버전을 새로 작성해 커밋)을 따른다.
 3. 빈 DB에 결정 3의 방식으로 스키마를 적용하고, 적용 기록을 남긴다.
 4. 구글·카카오 콘솔에 운영 redirect URI(`https://<도메인>/login/oauth2/code/{google,kakao}`)를 등록하고, `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`를 운영 프론트 주소로 넣는다.

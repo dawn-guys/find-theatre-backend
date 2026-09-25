@@ -38,7 +38,7 @@
 | 포트 공개 | Compose 기본 파일부터 모든 포트를 `127.0.0.1`에만 바인딩한다. |
 | Valkey 인증 | 로컬 포함 모든 환경에서 비밀번호를 켠다. |
 | `application-prod.yml` | 비밀 없는 버전을 새로 작성해 커밋한다. |
-| 개발 서버 | 도메인 없이 IP로 운영한다. DB·캐시는 같은 서버에서 실행한다(Docker, ARM 서버는 DB 직접 설치도 가능). |
+| 개발 서버 | 도메인 없이 IP로 운영한다. DB·캐시는 같은 서버에서 Docker로 실행한다(ARM 서버는 다중 아키텍처 PostGIS 이미지). Compose와 앱은 같은 환경 파일 하나를 읽는다. |
 | 이미지 버전 | Java 21, Spring Boot 4.1.1, `postgis/postgis:18-3.6`, `valkey/valkey:8.1.9` 유지 |
 
 ## 미정 결정
