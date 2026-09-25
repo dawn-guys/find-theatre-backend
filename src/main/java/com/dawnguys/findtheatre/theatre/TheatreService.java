@@ -39,14 +39,6 @@ public class TheatreService {
 
 
 
-	
-	// 지도에 표시할 모든 극장을 가지고옴
-	@Transactional(readOnly = true)
-	public List<TheatreMapResponse> getAllForMap() {
-		List<Theatre> theatres = theatreRepository.findAll(); 
-		return buildMapResponses(theatres);
-	}
-	
 	// 보여지는 화면에 표시할 극장을 가져옴
 	@Transactional(readOnly = true)
 	public List<TheatreMapResponse> getForMapInBounds(Double swLat, Double swLng, Double neLat, Double neLng, Double lat, Double lng) {
@@ -99,7 +91,6 @@ public class TheatreService {
 
 	// 지도 검색: 극장명/공연명/지역(시·구·군)에 매칭되는 극장을 동시에 찾아 합친 뒤 거리순 정렬.
 	// 매칭 결과가 없으면 검색어를 지역명으로 간주해 Geocoding 시도 (주소 검색 fallback).
-	
 	public TheatreSearchResponse searchTheatres(String keyword, Double lat, Double lng) {
 		validateCoordinate(lat, lng);
 
@@ -108,11 +99,13 @@ public class TheatreService {
 			
 		}
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
+		String escapeKeyword = escapeLikePattern(normalizedKeyword);
 
-		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(normalizedKeyword);
 
-		List<Long> theatreIdsFromPerformance = performanceRepository.findDistinctTheatreIdByNameContaining(normalizedKeyword);
-		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(normalizedKeyword, normalizedKeyword);
+		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(escapeKeyword);
+
+		List<Long> theatreIdsFromPerformance = performanceRepository.findDistinctTheatreIdByNameContaining(escapeKeyword);
+		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(escapeKeyword, escapeKeyword);
 
 		Set<Long> mergedIds = new LinkedHashSet<>();
 
@@ -131,7 +124,7 @@ public class TheatreService {
 			try {
 				addresses = geocodingClient.geocode(keyword);
 			} catch (Exception e) {
-				log.warn("Gecoding 실패: keyword={}", keyword, e);
+				log.warn("Geocoding 실패: keyword={}", keyword, e);
 				throw new BusinessException(ErrorCode.GEOCODING_FAILED);
 			}
 			if (!addresses.isEmpty()) {
@@ -167,5 +160,13 @@ public class TheatreService {
 			throw new BusinessException(ErrorCode.INVALID_BOUNDS);
 			
 		}
+	}
+
+	//키워드 관련 공격자 방어 필터 적용 
+	private String escapeLikePattern(String keyword) {
+		return keyword
+			.replace("\\", "\\\\")
+			.replace("%", "\\%")
+			.replace("_", "\\_");
 	}
 }

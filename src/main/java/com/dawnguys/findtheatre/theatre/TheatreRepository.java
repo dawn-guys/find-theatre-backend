@@ -18,11 +18,18 @@ public interface TheatreRepository extends JpaRepository<Theatre, Long> {
                                                                                                                     
     @Query("""
         SELECT t FROM Theatre t
-        WHERE UPPER(function('REPLACE', t.name, ' ', '')) LIKE UPPER(CONCAT('%', :keyword, '%'))
+        WHERE UPPER(function('REPLACE', t.name, ' ', '')) LIKE UPPER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
         """)
     List<Theatre> findByNameContainingIgnoreCase(@Param("keyword") String keyword); //지도 검색//
-    
-    List<Theatre> findBySidoContainingOrGugunContaining(String sidoKeyword, String gugunKeyword);
+
+    @Query("""
+        SELECT t FROM Theatre t
+        WHERE UPPER(t.sido) LIKE UPPER(CONCAT('%', :sidoKeyword, '%')) ESCAPE '\\'
+            OR UPPER(t.gugun) LIKE UPPER(CONCAT('%', :gugunKeyword, '%')) ESCAPE '\\'
+        """)
+    List<Theatre> findBySidoContainingOrGugunContaining(
+        @Param ("sidoKeyword") String sidoKeyword, 
+        @Param ("gugunKeyword") String gugunKeyword);
                                                                                                                     
 
     // 실제로 극장이 존재하는 시/도-구/군 조합만 중복 없이 가져온다.

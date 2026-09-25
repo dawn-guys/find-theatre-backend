@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.dawnguys.findtheatre.common.exception.BusinessException;
+import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
 import com.dawnguys.findtheatre.theatre.dto.TheatreSearchResponse;
@@ -33,10 +35,10 @@ public class TheatreController {
 			@RequestParam(required = false) Double neLng,
 			@RequestParam(required = false) Double lat,
 			@RequestParam(required = false) Double lng) {
-		if (swLat != null && swLng != null && neLat != null && neLng != null) {
-			return theatreService.getForMapInBounds(swLat, swLng, neLat, neLng, lat, lng);
+		if (swLat == null || swLng == null || neLat == null || neLng == null) {
+			throw new BusinessException(ErrorCode.INVALID_BOUNDS);
 		}
-		return theatreService.getAllForMap();
+		return theatreService.getForMapInBounds(swLat, swLng, neLat, neLng, lat, lng);
 	}
 
 	@Operation(summary = "극장별 공연 목록 조회")

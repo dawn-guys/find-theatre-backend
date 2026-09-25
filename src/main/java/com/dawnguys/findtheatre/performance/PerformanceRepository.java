@@ -23,7 +23,7 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long>,
 
     @Query("""
         SELECT DISTINCT p.theatre.id FROM Performance p
-        WHERE UPPER(function('REPLACE', p.name, ' ', '')) LIKE UPPER(CONCAT('%', :keyword, '%'))
+        WHERE UPPER(function('REPLACE', p.name, ' ', '')) LIKE UPPER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
         """)
     List<Long> findDistinctTheatreIdByNameContaining(@Param("keyword") String keyword);
 }
