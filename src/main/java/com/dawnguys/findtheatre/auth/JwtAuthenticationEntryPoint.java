@@ -1,30 +1,35 @@
 package com.dawnguys.findtheatre.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import com.dawnguys.findtheatre.common.exception.ProblemDetailFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
-            AuthenticationException authException)
-            throws IOException {
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
+            AuthenticationException authException) throws IOException {
+        ErrorCode errorCode = ErrorCode.UNAUTHORIZED;
+        ProblemDetail problemDetail = ProblemDetailFactory.create(
+                errorCode.getStatus(), errorCode.getCode(), errorCode.getTitle(),
+                errorCode.getMessage(), request);
 
-        Map<String, String> body = Map.of("message", ErrorCode.UNAUTHORIZED.getMessage());
-        response.getWriter().write(objectMapper.writeValueAsString(body));
+        response.setStatus(errorCode.getStatus().value());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(objectMapper.writeValueAsString(problemDetail));
     }
 }

@@ -23,10 +23,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-        // RFC 9457 "type" 필드의 기본 URI. 실제로 이 주소에 문서가 있을 필요는 없고,
-        // 에러 종류를 구분하는 고유 식별자 역할만 한다.
-        private static final String ERROR_TYPE_BASE_URI = "https://showmoa.app/errors/";
-
         @ExceptionHandler(BusinessException.class)
         public ResponseEntity<ProblemDetail> handleBusinessException(BusinessException e, HttpServletRequest request) {
                 log.warn("BusinessException 발생: {}", e.getErrorCode());
@@ -170,10 +166,6 @@ public class GlobalExceptionHandler {
         // detail: 이번 요청에 한정된 구체적 설명, instance: 에러가 발생한 실제 요청 경로.
         private ProblemDetail buildProblemDetail(HttpStatus status, String code, String title, String detail,
                         HttpServletRequest request) {
-                ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, detail);
-                problemDetail.setType(java.net.URI.create(ERROR_TYPE_BASE_URI + code));
-                problemDetail.setTitle(title);
-                problemDetail.setInstance(java.net.URI.create(request.getRequestURI()));
-                return problemDetail;
+                return ProblemDetailFactory.create(status, code, title, detail, request);
         }
 }
