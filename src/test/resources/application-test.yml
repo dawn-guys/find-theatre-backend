@@ -1,0 +1,29 @@
+# 테스트 전용 설정. build.gradle의 test 태스크와 DB 연동 테스트 클래스가 local,test 프로필로 실행한다.
+# 로컬 설정의 DB 주소·계정을 물려받지 않고 테스트 전용 DB·계정을 명시한다.
+# 준비 방법: scripts/local-test-db-setup.sql 참고
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}
+    username: ${TEST_DB_USERNAME:findtheatre_test}
+    password: ${TEST_DB_PASSWORD:findtheatre_test}
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop # 테스트 DB에는 지켜야 할 데이터가 없다.
+
+  # 아래부터는 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값이다. 개인 application-local.yml과 무관하게
+  # ./gradlew build 결과가 같도록 테스트용 값을 둔다. 실제 로그인에 쓰이지 않는 가짜 값이다.
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: test-client-id
+            client-secret: test-client-secret
+            scope: profile, email
+
+app:
+  cors:
+    allowed-origins: http://localhost:3000
+  oauth2:
+    redirect-uri: http://localhost:3000/oauth2/redirect

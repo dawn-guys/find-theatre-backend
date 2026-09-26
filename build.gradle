@@ -49,4 +49,6 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 모든 테스트를 테스트 전용 DB(application-test.yml)로 실행한다. 프로필 지정을 빠뜨린 테스트도 개발 DB에 붙지 않게 한다.
+	systemProperty 'spring.profiles.active', 'local,test'
 }

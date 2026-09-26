@@ -88,7 +88,7 @@
 3. 중단 신호용 예외를 만들고, `KopisApiThrottle`의 인터럽트 처리를 이 예외로 바꾼다. 동기화 루프에서 공연별 `catch`가 이 예외를 삼키지 않고 다시 던지게 한다.
 4. 테스트: `MockRestServiceServer`로 요청 URL 검증, 인터럽트 시 중단 예외 전파 검증.
 
-**진행 상황:** 완료. `./gradlew build`만 기존 설정 문제로 보류하고 2단계에서 해결한다(아래 참고).
+**진행 상황:** 완료. `./gradlew build`만 기존 설정 문제로 보류했다가 2단계에서 해결했다(아래 참고).
 
 **확인 체크리스트**
 
@@ -97,7 +97,7 @@
 - [x] `kopisRestClient`에 연결·응답 타임아웃이 설정돼 있다(코드 확인).
 - [x] 스로틀 대기 중 인터럽트가 오면 중단 예외가 나고 인터럽트 플래그가 유지된다(테스트).
 - [x] 동기화 루프가 중단 예외를 공연 1건의 오류로 처리하지 않고 실행을 멈춘다(테스트). 공연별 `catch`를 수정 전으로 되돌리면 이 테스트가 실패하는 것도 확인했다.
-- [ ] `./gradlew build` 통과. → **보류.** KOPIS 관련 테스트를 포함해 나머지 테스트는 모두 통과하고, `contextLoads`만 실패한다. 원인은 이번 변경이 아니라 소셜 로그인 핸들러(`OAuth2LoginSuccessHandler`, `OAuth2LoginFailureHandler`)가 요구하는 `app.oauth2.redirect-uri`가 커밋된 설정과 로컬 설정 어디에도 없는 것이다. 2단계에서 `contextLoads`를 테스트 프로필로 옮기면서 `application-test.yml`에 테스트용 값을 넣어 해결한다.
+- [x] `./gradlew build` 통과. → **2단계에서 해결.** 1단계 시점에는 KOPIS 관련 테스트를 포함해 나머지 테스트는 모두 통과하고, `contextLoads`만 실패한다. 원인은 이번 변경이 아니라 소셜 로그인 핸들러(`OAuth2LoginSuccessHandler`, `OAuth2LoginFailureHandler`)가 요구하는 `app.oauth2.redirect-uri`가 커밋된 설정과 로컬 설정 어디에도 없는 것이다. 2단계에서 `contextLoads`를 테스트 프로필로 옮기면서 `application-test.yml`에 테스트용 값을 넣어 해결한다.
 
 ## 2단계. 기존 공연을 update할 수 있게 만들기
 
@@ -118,12 +118,12 @@
 4. **모든 DB 연동 테스트를 테스트 전용 DB·전용 계정으로 격리한다.** 새 writer 테스트만이 아니라 기존 `FindTheatreApplicationTests`(지금은 프로필 지정 없는 `@SpringBootTest`라 로컬 개발 DB에 붙고, `ddl-auto: update`로 스키마까지 고칠 수 있음)도 포함한다. 같은 DB 안에서 스키마만 나누는 방식은 스키마를 생략한 SQL이 기존 테이블에 닿을 수 있어 격리를 보장하지 못하므로 쓰지 않는다.
    - **보호는 두 겹이다.**
      - **실제 보호 — DB와 계정 권한:** 테스트 DB `findtheatre_test`를 기존 PostgreSQL 안에 따로 두고, 그 DB의 소유자인 **테스트 전용 계정 `findtheatre_test`**(superuser 아님)로만 접속한다. 이 계정은 개발 DB 테이블에 권한이 없어서, 설정을 잘못해 개발 DB를 가리켜도 테이블을 만들거나 지우거나 고칠 수 없다. 개발 DB 계정(Compose의 `POSTGRES_USER`는 superuser)은 테스트에 쓰지 않는다.
-     - **보조 장치 — DB 이름 확인:** 테스트 컨텍스트가 시작할 때 **빈을 만들기 전에**(DataSource·Hibernate 초기화 전) 접속 URL의 DB 이름을 확인해, `_test`로 끝나지 않으면 즉시 실패시킨다. `test` 프로필에서만 동작하는 테스트 코드로 둔다.
+     - **보조 장치 — DB 이름 확인:** 테스트 컨텍스트가 시작할 때 **빈을 만들기 전에**(DataSource·Hibernate 초기화 전) 접속 URL의 DB 이름을 확인해, `_test`로 끝나지 않으면 즉시 실패시킨다. `test` 프로필에서만 동작하는 테스트 코드로 둔다. (구현: `src/test/.../support/TestDatabaseGuard`(`ApplicationContextInitializer`)를 `src/test/resources/META-INF/spring.factories`로 모든 스프링 부트 테스트에 등록.)
    - `application-test.yml`: 로컬 설정의 DB 주소·계정을 물려받지 않고 테스트 DB를 명시한다.
      - URL: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}`. 호스트·포트는 개발 DB와 같은 PostgreSQL을 가리키므로, 포트를 바꿔 쓰거나 다른 호스트의 PostgreSQL을 쓰는 환경도 같은 값을 주면 되고 DB 이름만 달라진다.
      - 계정: `${TEST_DB_USERNAME:findtheatre_test}` / `${TEST_DB_PASSWORD:findtheatre_test}`. 로컬 전용 테스트 계정이라 기본 비밀번호를 둔다(서버에는 만들지 않는다).
      - `ddl-auto`는 `create-drop`. 테스트 DB에는 지켜야 할 데이터가 없다.
-     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값(지금은 `app.oauth2.redirect-uri`)은 테스트용 값을 둔다. 개인 `application-local.yml`에 무엇이 있든 `./gradlew build`가 같은 결과를 내게 하기 위함이다(1단계에서 보류한 항목).
+     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값은 테스트용 가짜 값을 둔다. 개인 `application-local.yml`에 무엇이 있든 `./gradlew build`가 같은 결과를 내게 하기 위함이다(1단계에서 보류한 항목). 구현하면서 확인한 값은 `app.oauth2.redirect-uri`, `app.cors.allowed-origins`, OAuth2 클라이언트 등록(`spring.security.oauth2.client.registration.google` — 없으면 `ClientRegistrationRepository` 빈이 없어 `SecurityConfig`가 실패) 세 가지다.
    - 적용 방법(둘 다 한다):
      - `build.gradle`의 `test` 태스크에 `spring.profiles.active=local,test`를 시스템 속성으로 준다. `./gradlew build`로 도는 모든 테스트에 적용되고, 앞으로 추가될 테스트가 프로필 지정을 빠뜨려도 막아준다.
      - DB 연동 테스트 클래스(`FindTheatreApplicationTests`, writer 테스트)에 `@ActiveProfiles({"local", "test"})`를 붙인다. IDE가 Gradle 없이 테스트를 돌릴 때를 위한 것이다. (`chore/docker-local-env`가 같은 줄에 `@ActiveProfiles("local")`을 넣어 머지 시 작은 충돌이 난다 → `{"local", "test"}`로 해결.)
@@ -142,32 +142,32 @@
    - `updateFrom` 단위 테스트.
    - writer DB 테스트는 **테스트 트랜잭션 없이** writer 빈을 직접 호출한다(테스트 트랜잭션 안에서 부르면 writer의 `@Transactional`이 빠져도 지연 로딩이 성공해 버그를 가린다). 저장 결과는 **별도 트랜잭션**(`TransactionTemplate`)에서 재조회해 확인하고, 만든 데이터는 테스트가 직접 지운다.
 
-**진행 상황:** 미착수
+**진행 상황:** 완료. DB 관련 항목은 Docker(`postgis/postgis:18-3.6`, 기존 볼륨, `DB_PORT`로 접속)와 Homebrew PostgreSQL 16(PostGIS 없음) 두 환경에서 모두 확인했다. 준비 스크립트는 `docker exec -i <컨테이너> psql -v ON_ERROR_STOP=1 -U <POSTGRES_USER> -d postgres -f - < scripts/local-test-db-setup.sql`로 실행했다. PostGIS 이미지에서는 테스트 DB에 PostGIS가 제공하는 `spatial_ref_sys` 테이블이 남는데, 이는 정상이다(관리자 소유, 앱 테이블 아님).
 
 **확인 체크리스트**
 
-- [ ] `updateFrom` 후 KOPIS 필드·`theatre`·`kopisRegisteredAt`·`kopisUpdatedAt`이 새 값이다(단위 테스트).
-- [ ] `updateFrom` 후 `id`, `kopisId`, `createdAt`은 그대로다(단위 테스트).
-- [ ] 테스트 트랜잭션 없이 writer로 기존 공연을 update하면 `LazyInitializationException` 없이 성공한다(DB 테스트).
-- [ ] 별도 트랜잭션에서 재조회한 공연의 두 컬렉션이 새 내용으로 교체돼 있다(DB 테스트).
-- [ ] 재조회한 공연의 `createdAt`은 그대로, `updatedAt`은 갱신 전보다 뒤다(DB 테스트).
-- [ ] upsert 도중 예외가 나면 공연 필드와 컬렉션이 모두 이전 상태로 남는다(DB 롤백 테스트).
-- [ ] writer의 `@Transactional`을 일부러 지우면 DB 테스트가 실패한다(한 번 확인하고 되돌림).
-- [ ] 준비 스크립트를 **기존 개발 데이터가 있는 볼륨**에 볼륨 삭제 없이 적용할 수 있고, 두 번 연속 실행해도 오류 없이 끝난다.
-- [ ] 준비 스크립트가 잘못된 기존 객체를 만나면 아무것도 바꾸지 않고 멈춘다. 확인은 **별도 이름의 검증용 계정·DB**로 한다(예: `tmp_check_test` 계정을 superuser로 만들어 두고 이 이름으로 스크립트 실행 → 실패, 소유자가 다른 `tmp_check_test` DB → 실패). 확인 뒤 검증용 객체는 지운다. 개발 DB·계정은 건드리지 않는다.
-- [ ] 테스트 계정의 속성이 기대와 같다: `pg_roles`에서 `rolsuper`·`rolcreatedb`·`rolcreaterole`·`rolreplication`·`rolbypassrls`가 모두 false, `pg_auth_members`에 멤버십 없음, 테스트 DB의 소유자. PostGIS 이미지라면 테스트 DB에 `postgis` 확장이 있다.
-- [ ] **개발 DB에 대한 권한은 카탈로그 조회로 확인한다(실제 개발 테이블에 쓰기·삭제를 시도하지 않는다).** 관리자로 개발 DB에서:
+- [x] `updateFrom` 후 KOPIS 필드·`theatre`·`kopisRegisteredAt`·`kopisUpdatedAt`이 새 값이다(단위 테스트).
+- [x] `updateFrom` 후 `id`, `kopisId`, `createdAt`은 그대로다(단위 테스트).
+- [x] 테스트 트랜잭션 없이 writer로 기존 공연을 update하면 `LazyInitializationException` 없이 성공한다(DB 테스트).
+- [x] 별도 트랜잭션에서 재조회한 공연의 두 컬렉션이 새 내용으로 교체돼 있다(DB 테스트).
+- [x] 재조회한 공연의 `createdAt`은 그대로, `updatedAt`은 갱신 전보다 뒤다(DB 테스트).
+- [x] upsert 도중 예외가 나면 공연 필드와 컬렉션이 모두 이전 상태로 남는다(DB 롤백 테스트). 실패를 예매처 컬렉션 INSERT에서 내도록 해서, 그보다 먼저 실행된 공연 UPDATE·컬렉션 DELETE까지 롤백되는지 SQL 로그로 확인했다.
+- [x] writer의 `@Transactional`을 일부러 지우면 DB 테스트가 실패한다(한 번 확인하고 되돌림). update 테스트가 `LazyInitializationException`으로 실패했다.
+- [x] 준비 스크립트를 **기존 개발 데이터가 있는 볼륨**에 볼륨 삭제 없이 적용할 수 있고, 두 번 연속 실행해도 오류 없이 끝난다. (Docker 기존 볼륨과 Homebrew 인스턴스에서 확인. 두 번째 실행은 아무것도 새로 만들지 않음.)
+- [x] 준비 스크립트가 잘못된 기존 객체를 만나면 아무것도 바꾸지 않고 멈춘다. superuser 계정, 다른 역할의 멤버인 계정, 소유자가 다른 DB, `_test`로 끝나지 않는 DB 이름 네 경우 모두 멈추고 변경 없음을 확인했다. 확인은 **별도 이름의 검증용 계정·DB**로 한다(예: `tmp_check_test` 계정을 superuser로 만들어 두고 이 이름으로 스크립트 실행 → 실패, 소유자가 다른 `tmp_check_test` DB → 실패). 확인 뒤 검증용 객체는 지운다. 개발 DB·계정은 건드리지 않는다.
+- [x] 테스트 계정의 속성이 기대와 같다: `pg_roles`에서 `rolsuper`·`rolcreatedb`·`rolcreaterole`·`rolreplication`·`rolbypassrls`가 모두 false, `pg_auth_members`에 멤버십 없음, 테스트 DB의 소유자. PostGIS 이미지라면 테스트 DB에 `postgis` 확장이 있다. (Docker에서 `postgis 3.6.4` 확인.)
+- [x] **개발 DB에 대한 권한은 카탈로그 조회로 확인한다(실제 개발 테이블에 쓰기·삭제를 시도하지 않는다).** 관리자로 개발 DB에서:
   - 개발 테이블 중 테스트 계정이 쓸 수 있는 것이 없다: `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND has_table_privilege('findtheatre_test', format('%I.%I', schemaname, tablename), 'INSERT, UPDATE, DELETE, TRUNCATE')` → 0행(PUBLIC에 준 권한도 함께 걸러짐).
   - 테스트 계정이 소유한 개발 테이블이 없고, `public` 스키마에 `CREATE` 권한이 없다(`has_schema_privilege('findtheatre_test', 'public', 'CREATE')` → false).
-- [ ] **실제 SQL 실행 확인은 검증용 테이블에만 한다.** 관리자가 개발 DB에 검증용 테이블(예: `perm_check_tmp`)을 만든 뒤, 테스트 계정으로 그 테이블에 `INSERT`·`DROP`을 시도해 권한 오류를 확인하고, 관리자가 검증용 테이블을 지운다.
-- [ ] 테스트 DB 이름을 `_test`로 끝나지 않게 바꾸면(예: `TEST_DB_NAME=findtheatre`) 테스트가 DB에 접속하기 전에 실패하고, 개발 DB에 아무 변경이 없다(보조 장치 확인).
-- [ ] `./gradlew build`가 테스트 DB에 테스트 계정으로만 접속한다(테스트 중 `pg_stat_activity`의 `datname`·`usename` 확인).
-- [ ] 사후 확인: `./gradlew build` 전후로 개발 DB의 `pg_stat_user_tables`(`n_tup_ins`, `n_tup_upd`, `n_tup_del`)와 `pg_dump --schema-only` 결과가 같다(통계는 몇 초 늦게 반영되므로 잠시 뒤 조회).
-- [ ] 테스트 DB가 비어 있는 상태(테이블 없음)에서도 `./gradlew build`가 통과한다.
-- [ ] `FindTheatreApplicationTests`와 writer 테스트에 `@ActiveProfiles({"local", "test"})`가 있고, `build.gradle`의 `test` 태스크에 테스트 프로필 속성이 있다.
-- [ ] `Performance`에 범용 setter가 추가되지 않았다.
-- [ ] `application-local.yml`에 `app.oauth2.redirect-uri`가 없어도 `contextLoads`가 통과한다(1단계에서 보류한 항목).
-- [ ] `./gradlew build` 통과.
+- [x] **실제 SQL 실행 확인은 검증용 테이블에만 한다.** 관리자가 개발 DB에 검증용 테이블(예: `perm_check_tmp`)을 만든 뒤, 테스트 계정으로 그 테이블에 `INSERT`·`DROP`을 시도해 권한 오류를 확인하고, 관리자가 검증용 테이블을 지운다. (`CREATE TABLE`도 권한 오류.)
+- [x] 테스트 DB 이름을 `_test`로 끝나지 않게 바꾸면(예: `TEST_DB_NAME=findtheatre`) 테스트가 DB에 접속하기 전에 실패하고, 개발 DB에 아무 변경이 없다(보조 장치 확인). (실제 개발 DB 이름으로 확인: 커넥션 풀이 시작되지 않았고 DB 접속 0건.)
+- [x] `./gradlew build`가 테스트 DB에 테스트 계정으로만 접속한다(테스트 중 `pg_stat_activity`의 `datname`·`usename` 확인).
+- [x] 사후 확인: `./gradlew build` 전후로 개발 DB의 `pg_stat_user_tables`(`n_tup_ins`, `n_tup_upd`, `n_tup_del`)와 `pg_dump --schema-only` 결과가 같다(통계는 몇 초 늦게 반영되므로 잠시 뒤 조회).
+- [x] 테스트 DB가 비어 있는 상태(테이블 없음)에서도 `./gradlew build`가 통과한다. (PostGIS 이미지는 `spatial_ref_sys`만 있는 상태.)
+- [x] `FindTheatreApplicationTests`와 writer 테스트에 `@ActiveProfiles({"local", "test"})`가 있고, `build.gradle`의 `test` 태스크에 테스트 프로필 속성이 있다.
+- [x] `Performance`에 범용 setter가 추가되지 않았다.
+- [x] `application-local.yml`에 `app.oauth2.redirect-uri`가 없어도 `contextLoads`가 통과한다(1단계에서 보류한 항목).
+- [x] `./gradlew build` 통과(16개 테스트).
 
 ## 3단계. 동기화 흐름 (변경분 갱신 + 전체 목록 처리 + 결과 상태)
 

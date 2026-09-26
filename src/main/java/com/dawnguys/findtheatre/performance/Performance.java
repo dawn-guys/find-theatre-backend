@@ -133,4 +133,38 @@ public class Performance extends BaseEntity {
         this.introImageUrls = introImageUrls != null ? introImageUrls : new ArrayList<>();
         this.ticketingSites = ticketingSites != null ? ticketingSites : new ArrayList<>();
     }
+
+    /**
+     * KOPIS 상세 응답으로 새로 만든 공연(source)의 값으로 이 공연을 갱신한다.
+     * id, kopisId, 로컬 감사 필드(createdAt/updatedAt)는 그대로 둔다.
+     * 컬렉션은 Hibernate가 관리하는 인스턴스를 유지해야 하므로 새 리스트로 바꾸지 않고 내용만 교체한다.
+     */
+    public void updateFrom(Performance source) {
+        this.name = source.name;
+        this.ageLimit = source.ageLimit;
+        this.runtime = source.runtime;
+        this.synopsis = source.synopsis;
+        this.genre = source.genre;
+        this.forChildren = source.forChildren;
+        this.startDate = source.startDate;
+        this.endDate = source.endDate;
+        this.posterUrl = source.posterUrl;
+        this.area = source.area;
+        this.openRun = source.openRun;
+        this.state = source.state;
+        this.cast = source.cast;
+        this.ticketPrice = source.ticketPrice;
+        this.visit = source.visit;
+        this.daehakro = source.daehakro;
+        this.festival = source.festival;
+        this.musical = source.musical;
+        this.kopisRegisteredAt = source.kopisRegisteredAt;
+        this.kopisUpdatedAt = source.kopisUpdatedAt;
+        this.showTimeGuidance = source.showTimeGuidance;
+        this.theatre = source.theatre;
+        this.introImageUrls.clear();
+        this.introImageUrls.addAll(source.introImageUrls);
+        this.ticketingSites.clear();
+        this.ticketingSites.addAll(source.ticketingSites);
+    }
 }
