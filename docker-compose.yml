@@ -1,21 +1,43 @@
+# 로컬 DB·캐시. 앱은 IDE 또는 ./gradlew bootRun으로 호스트에서 실행한다.
+# 접속 정보는 루트 .env에서 읽는다(cp .env.example .env). 변수 설명: docs/docker/configuration.md
+# 포트는 127.0.0.1에만 연다. 서버에서도 이 파일을 기본으로 쓰므로 여기서부터 외부 공개를 막는다.
+# 주의: docker compose down -v 는 DB 데이터(pgdata 볼륨)까지 삭제한다.
+
 services:
   postgres:
     image: postgis/postgis:18-3.6
+    platform: linux/amd64 # 이미지가 amd64만 제공한다(Apple Silicon은 Docker Desktop의 Rosetta 옵션 필요)
     container_name: findtheatre-postgres
     environment:
-      POSTGRES_DB: findtheatre
-      POSTGRES_USER: findtheatre
-      POSTGRES_PASSWORD: local_password
+      POSTGRES_DB: ${DB_NAME:?.env에 DB_NAME이 필요합니다 (cp .env.example .env)}
+      POSTGRES_USER: ${DB_USERNAME:?.env에 DB_USERNAME이 필요합니다 (cp .env.example .env)}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD가 필요합니다 (cp .env.example .env)}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   redis:
     image: valkey/valkey:8.1.9
     container_name: findtheatre-redis
+    command: ["valkey-server", "--requirepass", "${REDIS_PASSWORD:?.env에 REDIS_PASSWORD가 필요합니다 (cp .env.example .env)}"]
+    environment:
+      # healthcheck의 valkey-cli가 읽는다. 비밀번호를 명령줄에 노출하지 않기 위해 환경변수로 넘긴다.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-} # 필수값 검사는 위 command에서 한다
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      # valkey-cli는 인증에 실패해도 종료 코드 0을 반환하므로 출력의 PONG을 검사한다.
+      test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   pgdata:

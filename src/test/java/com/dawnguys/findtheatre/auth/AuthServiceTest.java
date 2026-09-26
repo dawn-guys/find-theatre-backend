@@ -98,7 +98,7 @@ class AuthServiceTest {
     @Test
     void 잠긴_계정은_비밀번호가_맞아도_로그인이_거부된다() {
         // given
-        when(redisTemplate.hasKey("login-lock:test@example.com:" + TEST_IP)).thenReturn(true);
+        when(redisTemplate.hasKey("login-lock:ip:test@example.com:" + TEST_IP)).thenReturn(true);
 
         // when & then
         assertThatThrownBy(() -> authService.login(new LoginRequest("test@example.com", "1234"), TEST_IP))

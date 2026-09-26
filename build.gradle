@@ -52,3 +52,11 @@ tasks.named('test') {
 	// 모든 테스트를 테스트 전용 DB(application-test.yml)로 실행한다. 프로필 지정을 빠뜨린 테스트도 개발 DB에 붙지 않게 한다.
 	systemProperty 'spring.profiles.active', 'local,test'
 }
+
+// 공통 설정에 기본 프로필이 없으므로, 로컬 bootRun만 local을 기본으로 쓴다.
+// 다른 프로필은 SPRING_PROFILES_ACTIVE 또는 --args='--spring.profiles.active=...'로 덮어쓴다. jar 실행에는 영향이 없다.
+tasks.named('bootRun') {
+	if (!System.getenv('SPRING_PROFILES_ACTIVE')) {
+		systemProperty 'spring.profiles.active', 'local'
+	}
+}

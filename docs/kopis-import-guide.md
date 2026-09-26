@@ -13,32 +13,10 @@ KOPIS Open API에서 공연 데이터를 가져와 DB(`performances`, `theatres`
 
 ### 사전 준비
 
-1. 로컬 PostgreSQL, Redis 실행 중이어야 함
-   - `docker compose up -d`로 띄우거나, 로컬에 직접 설치한 Postgres/Redis를 써도 됩니다.
-2. `src/main/resources/application-local.yml` 준비 (`.gitignore` 대상이라 각자 만들어야 함, 전체 예시는 [`local-setup-guide.md`](./local-setup-guide.md))
+1. [로컬 개발 환경 설정 가이드](docker/local-setup-guide.md)대로 `.env`를 만들고 `docker compose up -d`로 DB·캐시를 띄웁니다.
+2. `.env`의 `KOPIS_API_KEY`에 발급받은 키를 넣습니다(팀 Notion 참고). `kopis.base-url`은 `application.yml`에 이미 있습니다.
 
-   ```yaml
-   spring:
-     datasource:
-       url: jdbc:postgresql://localhost:5432/<db명>
-       username: <db계정>
-       password: <db비밀번호>
-       driver-class-name: org.postgresql.Driver
-     jpa:
-       hibernate:
-         ddl-auto: update
-
-   kopis:
-     base-url: http://kopis.or.kr/openApi/restful
-     api-key: <발급받은 키, 팀 Notion 참고>
-   ```
-
-   `db계정`/`db비밀번호`에 해당하는 role과 database가 로컬 Postgres에 없다면 먼저 만들어야 합니다.
-
-   ```bash
-   psql -d postgres -c "CREATE ROLE <db계정> WITH LOGIN PASSWORD '<db비밀번호>';"
-   psql -d postgres -c "CREATE DATABASE <db명> OWNER <db계정>;"
-   ```
+   테이블은 `local` 프로필의 `ddl-auto: update`가 자동으로 만듭니다.
 
 ### 실행 방법
 
@@ -62,7 +40,7 @@ KOPIS Open API에서 공연 데이터를 가져와 DB(`performances`, `theatres`
 
 `KopisSyncScheduler`가 서버에서 매일 새벽 실행합니다. **`dev`·`prod` 프로필에서만** 등록되므로 로컬에서 `local` 프로필로 앱을 띄울 때는 실행되지 않습니다.
 
-**서버 준비:** 서버에 KOPIS 키(`kopis.api-key`, 환경변수로는 `KOPIS_API_KEY`)가 설정돼 있어야 합니다. 커밋된 `application.yml`·`application-dev.yml`에는 키가 없습니다. 키가 없거나 잘못되면 첫 호출에서 `ABORTED`로 멈추고, 사유에 `returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR`가 남습니다(아래 문제 해결 참고).
+**서버 준비:** 서버에 KOPIS 키(`kopis.api-key`, 환경변수로는 `KOPIS_API_KEY`)가 설정돼 있어야 합니다. `application.yml`은 이 값을 환경변수 `KOPIS_API_KEY`에서 읽고, 없으면 빈 값으로 둡니다([환경변수와 프로필](docker/configuration.md)). 키가 없거나 잘못되면 첫 호출에서 `ABORTED`로 멈추고, 사유에 `returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR`가 남습니다(아래 문제 해결 참고).
 
 ### 언제, 어떤 범위를
 
@@ -141,7 +119,7 @@ KOPIS_SYNC_CRON='0 30 14 * * *' ./gradlew bootRun --args='--spring.profiles.acti
 ```
 
 - `KOPIS_SYNC_CRON`으로 실행 시각을 가까운 시각(예: 14:30)으로 덮어씁니다. `--args`는 공백으로 인자를 나누므로 cron은 환경변수로 넘깁니다.
-- `application-local.yml`에 소셜 로그인 설정(`spring.security.oauth2.client.registration...`)과 `app.oauth2.redirect-uri`가 없으면 앱이 뜨지 않습니다. 이때는 확인용으로 가짜 값을 환경변수로 넘기면 됩니다: `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=dummy`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=dummy`, `APP_OAUTH2_REDIRECT_URI=http://localhost:3000/oauth2/redirect`.
+- DB는 `.env`의 개발 DB에 붙습니다. 지워도 되는 DB가 아니라면 `.env`의 `DB_*` 값을 잠시 바꿔 다른 DB를 가리키게 하세요.
 - 서버와 같게 스키마를 검증만 하려면 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`를 함께 넘기세요(로컬 설정은 `update`).
 
 ### 알려진 문제
@@ -165,14 +143,14 @@ KOPIS_SYNC_CRON='0 30 14 * * *' ./gradlew bootRun --args='--spring.profiles.acti
 | 증상 | 원인 / 해결 |
 | --- | --- |
 | `경고: KOPIS 호출 실패(시도 N/5), X초 후 재시도`가 반복됨 | 정상 동작입니다 — 차단 감지 후 자동 재시도 중입니다. 최대 약 31분까지는 기다려보세요. |
-| `KOPIS 호출 실패로 적재를 중단합니다` | 재시도(5회)까지 다 실패한 것입니다. 로컬 적재라면 시간을 두고(수십 분~) 다시 실행하세요. 서버라면 다음 날 실행이 이어서 채웁니다. |
+| `KOPIS 호출 실패로 적재를 중단합니다` | 재시도(5회)까지 다 실패한 것입니다. 로컬 적재라면 시간을 두고(수십 분~) 다시 실행하세요. 재실행해도 이미 저장된 건 건너뛰므로 안전합니다. 서버라면 다음 날 실행이 이어서 채웁니다. |
 | `실행 시간 한도(110분)가 지나 새 KOPIS 호출을 시작하지 않습니다` (서버) | 첫 채우기 중이라면 정상입니다. 평소에도 반복되면 차단이 잦아졌는지(재시도 로그 수) 확인하세요. |
 | `경고: PFxxxxxx 적재 중 오류로 건너뜁니다` | 그 공연 한 건의 데이터 문제입니다(예: 컬럼 길이 초과). 나머지는 계속 처리됩니다. 같은 공연이 매일 나오면 코드·스키마 수정이 필요합니다. |
 | `경고: ... 구간이 페이지 상한(50)에 도달해 중단했습니다` | 한 구간의 목록이 5,000건을 넘었거나 KOPIS 응답이 비정상입니다. 이 구간은 끝까지 보지 못했으므로 범위 밖 재검증도 건너뜁니다. |
 | `KOPIS 오류 응답(...) - returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR` | KOPIS 키가 없거나 잘못됐습니다. `kopis.api-key`(`KOPIS_API_KEY`) 설정을 확인하세요. KOPIS는 오류도 HTTP 200으로 돌려주는데, 결과 코드를 확인해 재시도 없이 첫 호출에서 멈춥니다. 다른 `returncode`도 같은 방식으로 멈추며, 코드와 메시지가 사유에 남습니다. |
 | `오류로 적재를 중단합니다` | DB 접속 불가 등 공연 한 건의 문제가 아닌 오류입니다. 로그의 예외를 확인하세요. |
-| `relation "performances" does not exist` 등 스키마 관련 오류 (로컬) | `ddl-auto: update`인지 확인. 그래도 안 되면 DB를 비우고 처음부터 다시 띄워보세요. |
-| DB 연결 오류 (`password authentication failed`, `role ... does not exist`) | 위 "사전 준비"의 role/database 생성 명령을 다시 확인하세요. `./gradlew build` 중에 난다면 [`test-db-guide.md`](./test-db-guide.md)를 보세요. |
+| `relation "performances" does not exist` 등 스키마 관련 오류 (로컬) | `local` 프로필이 켜져 있는지 확인하세요(`--spring.profiles.active=local,kopis-import`). local 프로필에서만 `ddl-auto: update`가 적용됩니다. |
+| DB 연결 오류 (`password authentication failed` 등) | [로컬 개발 환경 설정 가이드의 문제 해결](docker/local-setup-guide.md#문제-해결)을 참고하세요. `./gradlew build` 중에 난다면 [`test-db-guide.md`](./test-db-guide.md)를 보세요. |
 
 ## 참고
 

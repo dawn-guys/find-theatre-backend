@@ -1,5 +1,6 @@
 # 테스트 전용 설정. build.gradle의 test 태스크와 DB 연동 테스트 클래스가 local,test 프로필로 실행한다.
-# 로컬 설정의 DB 주소·계정을 물려받지 않고 테스트 전용 DB·계정을 명시한다.
+# 호스트·포트는 .env의 DB_HOST·DB_PORT(개발 DB와 같은 PostgreSQL)를 쓰고, DB 이름·계정은 개발 DB(DB_NAME 등) 대신
+# 테스트 전용 DB·계정을 명시한다.
 # 준비 방법: scripts/local-test-db-setup.sql 참고
 spring:
   datasource:
@@ -11,20 +12,4 @@ spring:
     hibernate:
       ddl-auto: create-drop # 테스트 DB에는 지켜야 할 데이터가 없다.
 
-  # 아래부터는 앱 전체를 띄우는 데 필요한데 커밋된 설정에도, docs/local-setup-guide.md의 application-local.yml
-  # 예시에도 없는 값이다. 그 예시대로 만든 application-local.yml이면 추가 설정 없이 ./gradlew build가 통과하도록
-  # 테스트용 값을 둔다. 실제 로그인에 쓰이지 않는 가짜 값이다. (jwt, mail 등은 local 프로필에서 가져온다.)
-  security:
-    oauth2:
-      client:
-        registration:
-          google:
-            client-id: test-client-id
-            client-secret: test-client-secret
-            scope: profile, email
-
-app:
-  cors:
-    allowed-origins: http://localhost:3000
-  oauth2:
-    redirect-uri: http://localhost:3000/oauth2/redirect
+# DB 외의 설정(JWT, 소셜 로그인, 메일 등)은 공통 설정이 .env에서 읽은 값과 local 프로필 기본값을 그대로 쓴다.

@@ -5,6 +5,7 @@ import com.dawnguys.findtheatre.auth.email.dto.EmailSendResponse;
 import com.dawnguys.findtheatre.auth.email.dto.EmailVerifyRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -23,8 +24,9 @@ public class EmailVerificationController {
 
     @Operation(summary = "인증코드 발송")
     @PostMapping("/send")
-    public ResponseEntity<EmailSendResponse> sendCode(@Valid @RequestBody EmailSendRequest request) {
-        long expirationSeconds = emailVerificationService.sendCode(request.email());
+    public ResponseEntity<EmailSendResponse> sendCode(@Valid @RequestBody EmailSendRequest request,
+            HttpServletRequest httpRequest) {
+        long expirationSeconds = emailVerificationService.sendCode(request.email(), httpRequest.getRemoteAddr());
         return ResponseEntity.ok(new EmailSendResponse(expirationSeconds));
     }
 

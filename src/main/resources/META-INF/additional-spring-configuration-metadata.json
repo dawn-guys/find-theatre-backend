@@ -1,0 +1,29 @@
+{
+  "properties": [
+    {
+      "name": "jwt.secret",
+      "type": "java.lang.String",
+      "description": "JWT 서명 키(HS256). 32바이트 이상. 환경변수 JWT_SECRET으로 주입한다."
+    },
+    {
+      "name": "jwt.access-token-expiration",
+      "type": "java.lang.Long",
+      "description": "Access Token 유효기간(밀리초)."
+    },
+    {
+      "name": "jwt.refresh-token-expiration",
+      "type": "java.lang.Long",
+      "description": "Refresh Token 유효기간(밀리초)."
+    },
+    {
+      "name": "app.cors.allowed-origins",
+      "type": "java.lang.String",
+      "description": "CORS 허용 origin. 쉼표로 여러 개. 환경변수 APP_CORS_ALLOWED_ORIGINS로 주입한다."
+    },
+    {
+      "name": "app.oauth2.redirect-uri",
+      "type": "java.lang.String",
+      "description": "소셜 로그인 후 돌아갈 프론트 주소. 환경변수 APP_OAUTH2_REDIRECT_URI로 주입한다."
+    }
+  ]
+}

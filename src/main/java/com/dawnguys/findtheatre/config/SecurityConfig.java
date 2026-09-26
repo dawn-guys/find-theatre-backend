@@ -38,7 +38,7 @@ public class SecurityConfig {
         private final OAuth2LoginFailureHandler oAuth2LoginFailureHandler;
 
         // 환경(로컬/운영)마다 프론트 주소가 다르므로, 코드에 직접 적지 않고
-        // application-{profile}.yml의 app.cors.allowed-origins에서 읽어온다.
+        // app.cors.allowed-origins(환경변수 APP_CORS_ALLOWED_ORIGINS, 쉼표로 여러 개)에서 읽어온다.
         @Value("${app.cors.allowed-origins}")
         private String allowedOrigins;
 

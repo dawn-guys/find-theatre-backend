@@ -124,7 +124,7 @@
      - URL: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}`. 호스트·포트는 개발 DB와 같은 PostgreSQL을 가리키므로, 포트를 바꿔 쓰거나 다른 호스트의 PostgreSQL을 쓰는 환경도 같은 값을 주면 되고 DB 이름만 달라진다.
      - 계정: `${TEST_DB_USERNAME:findtheatre_test}` / `${TEST_DB_PASSWORD:findtheatre_test}`. 로컬 전용 테스트 계정이라 기본 비밀번호를 둔다(서버에는 만들지 않는다).
      - `ddl-auto`는 `create-drop`. 테스트 DB에는 지켜야 할 데이터가 없다.
-     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에도, `local-setup-guide.md`의 `application-local.yml` 예시에도 없는 값은 테스트용 가짜 값을 둔다. 그 예시대로 만든 개인 설정이면 추가 설정 없이 `./gradlew build`가 통과하게 하기 위함이다(1단계에서 보류한 항목). `jwt`·`spring.mail` 등은 여전히 `local` 프로필에서 가져오므로 `application-local.yml` 자체는 필요하다(6단계 문서 점검에서 문구 정정). 구현하면서 확인한 값은 `app.oauth2.redirect-uri`, `app.cors.allowed-origins`, OAuth2 클라이언트 등록(`spring.security.oauth2.client.registration.google` — 없으면 `ClientRegistrationRepository` 빈이 없어 `SecurityConfig`가 실패) 세 가지다.
+     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에도, `local-setup-guide.md`의 `application-local.yml` 예시에도 없는 값은 테스트용 가짜 값을 둔다. 그 예시대로 만든 개인 설정이면 추가 설정 없이 `./gradlew build`가 통과하게 하기 위함이다(1단계에서 보류한 항목). (PR 전 `main` 병합 후: 설정이 `.env` 방식으로 바뀌어 이 가짜 값들은 제거했다. 해당 값은 `.env`와 `local` 프로필 기본값에서 온다.) `jwt`·`spring.mail` 등은 여전히 `local` 프로필에서 가져오므로 `application-local.yml` 자체는 필요하다(6단계 문서 점검에서 문구 정정). 구현하면서 확인한 값은 `app.oauth2.redirect-uri`, `app.cors.allowed-origins`, OAuth2 클라이언트 등록(`spring.security.oauth2.client.registration.google` — 없으면 `ClientRegistrationRepository` 빈이 없어 `SecurityConfig`가 실패) 세 가지다.
    - 적용 방법(둘 다 한다):
      - `build.gradle`의 `test` 태스크에 `spring.profiles.active=local,test`를 시스템 속성으로 준다. `./gradlew build`로 도는 모든 테스트에 적용되고, 앞으로 추가될 테스트가 프로필 지정을 빠뜨려도 막아준다.
      - DB 연동 테스트 클래스(`FindTheatreApplicationTests`, writer 테스트)에 `@ActiveProfiles({"local", "test"})`를 붙인다. IDE가 Gradle 없이 테스트를 돌릴 때를 위한 것이다. (`chore/docker-local-env`가 같은 줄에 `@ActiveProfiles("local")`을 넣어 머지 시 작은 충돌이 난다 → `{"local", "test"}`로 해결.)
@@ -455,7 +455,7 @@
 - [ ] dev·prod 서버에 `KOPIS_API_KEY`(`kopis.api-key`)가 설정돼 있다. 없으면 첫 호출에서 `ABORTED`(`returncode=02`)로 끝난다.
 - [ ] 서버가 `dev`/`prod` 프로필로 실행된다(스케줄러는 이 프로필에서만 등록).
 - [ ] 배포 시각이 새벽 실행 시간(prod 04:00~, dev 06:00~)과 겹치지 않는다.
-- [ ] 서버 설정 문서에 `KOPIS_API_KEY`가 서버 필수 값으로 적혀 있다. 도커 설정 브랜치(`chore/docker-local-env`)에는 지금 "기능 사용 시"로 되어 있어 그 브랜치에서 반영해야 한다.
+- [ ] 서버 설정 문서에 `KOPIS_API_KEY`가 서버 필수 값으로 적혀 있다. `main`에 머지된 `docs/docker/configuration.md`에는 지금 "기능 사용 시"로 되어 있다.
 
 **dev 첫 실행 (06:00)**
 

@@ -28,9 +28,13 @@ public class AuthController {
 
 	@Operation(summary = "로그인")
 	@PostMapping("/login")
-	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
-		String clientIp = httpRequest.getRemoteAddr();
-		return ResponseEntity.ok(authService.login(request, clientIp));
+	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request,
+			HttpServletRequest httpRequest) {
+		// 클라이언트 IP 추출은 애플리케이션 코드가 아니라 server.tomcat.remoteip
+		// 설정(RemoteIpValve)에 위임한다. 신뢰하는 프록시 대역(internal-proxies)에서
+		// 온 요청만 X-Forwarded-For를 반영해 getRemoteAddr()를 실제 클라이언트 IP로
+		// 바꿔주기 때문에, 여기서는 항상 getRemoteAddr()만 쓰면 된다.
+		return ResponseEntity.ok(authService.login(request, httpRequest.getRemoteAddr()));
 	}
 
 	@Operation(summary = "토큰 재발급")
