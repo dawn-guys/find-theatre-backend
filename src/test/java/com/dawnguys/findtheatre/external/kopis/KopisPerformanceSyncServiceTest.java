@@ -12,11 +12,13 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Chunk;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.PageLimit;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Phase;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.RecheckCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.SliceCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Status;
 import com.dawnguys.findtheatre.external.kopis.dto.KopisPerformanceDetailItem;
@@ -96,6 +98,8 @@ class KopisPerformanceSyncServiceTest {
     private final Set<String> failingPages = new HashSet<>();
     // DB에 저장된 공연 ID
     private final Set<String> db = new HashSet<>();
+    // DB에서 기간이 조회 범위와 겹치는 공연 ID(범위 밖 재검증 대상 후보)
+    private final List<String> overlappingInDb = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -117,6 +121,8 @@ class KopisPerformanceSyncServiceTest {
                 .thenAnswer(invocation -> db.contains(invocation.<String>getArgument(0)));
         when(theatreRepository.findByKopisId("FC1"))
                 .thenReturn(Optional.of(Theatre.builder().kopisId("FC1").name("극장").build()));
+        when(performanceRepository.findKopisIdsOverlapping(any(), any()))
+                .thenAnswer(invocation -> List.copyOf(overlappingInDb));
         when(kopisPerformanceWriter.upsert(any(), any())).thenAnswer(invocation -> {
             String kopisId = invocation.<KopisPerformanceDetailItem>getArgument(0).getMt20id();
             return db.add(kopisId) ? KopisPerformanceWriter.Result.INSERTED : KopisPerformanceWriter.Result.UPDATED;
@@ -569,6 +575,191 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.updated()).isEqualTo(2);
         assertThat(result.skipped()).isEqualTo(1);
         assertThat(result.failed()).isZero();
+    }
+
+    @Test
+    void 범위_안에_있던_공연이_목록에서_빠지면_ID로_재조회해_갱신한다() {
+        // given: DB에서는 기간이 범위와 겹치지만 KOPIS 목록에는 없다(일정이 범위 밖으로 연기됨).
+        String moved = id("MOVED", false);
+        String listed = id("LISTED", false);
+        db.addAll(List.of(moved, listed));
+        overlappingInDb.addAll(List.of(moved, listed));
+        fullListing(START, List.of(listed));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        verify(performanceRepository).findKopisIdsOverlapping(START, END);
+        verify(kopisClient, times(1)).fetchPerformanceDetail(moved);
+        verify(kopisPerformanceWriter).upsert(argThat(detail -> detail.getMt20id().equals(moved)), any());
+        assertThat(result.recheck()).isEqualTo(new RecheckCounts(1, 1, 0, 0));
+        assertThat(result.updated()).isEqualTo(1);
+        assertThat(result.status()).isEqualTo(Status.SUCCESS);
+    }
+
+    @Test
+    void 목록에_있던_공연은_범위_밖_재검증_대상이_아니다() {
+        // given
+        String listedA = id("LISTED-A", false);
+        String listedB = id("LISTED-B", false);
+        db.addAll(List.of(listedA, listedB));
+        overlappingInDb.addAll(List.of(listedA, listedB));
+        fullListing(START, List.of(listedA, listedB));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        verify(kopisClient, never()).fetchPerformanceDetail(anyString());
+        assertThat(result.recheck()).isEqualTo(new RecheckCounts(0, 0, 0, 0));
+    }
+
+    @Test
+    void 변경분_갱신에서_이미_조회한_공연은_목록에_없어도_다시_조회하지_않는다() {
+        // given: 변경분 목록에는 있고 전체 목록에는 없다.
+        String changed = id("CHANGED", false);
+        db.add(changed);
+        overlappingInDb.add(changed);
+        changedListing(START, List.of(changed));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        verify(kopisClient, times(1)).fetchPerformanceDetail(changed);
+        assertThat(result.recheck()).isEqualTo(new RecheckCounts(0, 0, 0, 0));
+    }
+
+    @Test
+    void insert만_모드는_목록에서_빠진_공연이_있어도_재검증하지_않는다() {
+        // given
+        String moved = id("MOVED", false);
+        db.add(moved);
+        overlappingInDb.add(moved);
+
+        // when
+        KopisSyncResult result = syncService.sync(KopisSyncRequest.insertOnly(START, END));
+
+        // then
+        verify(performanceRepository, never()).findKopisIdsOverlapping(any(), any());
+        verify(kopisClient, never()).fetchPerformanceDetail(anyString());
+        verify(kopisPerformanceWriter, never()).upsert(any(), any());
+        assertThat(result.recheck()).isNull();
+    }
+
+    @Test
+    void 앞_단계가_중단되면_범위_밖_재검증을_하지_않는다() {
+        // given
+        String moved = id("MOVED", false);
+        db.add(moved);
+        overlappingInDb.add(moved);
+        failingPages.add("full:" + START + ":1");
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.abort().phase()).isEqualTo(Phase.FULL_LIST);
+        assertThat(result.recheck()).isNull();
+        verify(performanceRepository, never()).findKopisIdsOverlapping(any(), any());
+        verify(kopisClient, never()).fetchPerformanceDetail(moved);
+    }
+
+    @Test
+    void 페이지_상한에_걸리면_범위_밖_재검증을_하지_않는다() {
+        // given
+        String moved = id("MOVED", false);
+        db.add(moved);
+        overlappingInDb.add(moved);
+        fullListing(START, existingPages("FULL", 51));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.PARTIAL);
+        assertThat(result.recheck()).isNull();
+        verify(performanceRepository, never()).findKopisIdsOverlapping(any(), any());
+        verify(kopisClient, never()).fetchPerformanceDetail(moved);
+    }
+
+    @Test
+    void 재검증_중_KOPIS_재시도가_소진되면_최종_결과는_ABORTED이고_처리_중이던_공연이_담긴다() {
+        // given: 앞 단계는 정상이고 재검증 첫 공연에서 실패한다.
+        String movedA = id("MOVED-A", false);
+        String movedB = id("MOVED-B", false);
+        db.addAll(List.of(movedA, movedB));
+        overlappingInDb.addAll(List.of(movedB, movedA));
+        when(kopisClient.fetchPerformanceDetail(movedA)).thenThrow(new RestClientException("Request Blocked"));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.abort().phase()).isEqualTo(Phase.RECHECK);
+        assertThat(result.abort().chunk()).isNull();
+        assertThat(result.abort().page()).isNull();
+        assertThat(result.abort().kopisId()).isEqualTo(movedA);
+        assertThat(result.abort().reason()).contains("Request Blocked");
+        verify(kopisClient, never()).fetchPerformanceDetail(movedB);
+    }
+
+    @Test
+    void 재검증_중_개별_저장이_실패하면_최종_결과는_PARTIAL이고_나머지는_계속한다() {
+        // given
+        String movedA = id("MOVED-A", false);
+        String movedB = id("MOVED-B", false);
+        db.addAll(List.of(movedA, movedB));
+        overlappingInDb.addAll(List.of(movedA, movedB));
+        doThrow(new DataIntegrityViolationException("value too long"))
+                .when(kopisPerformanceWriter).upsert(argThat(detail -> detail.getMt20id().equals(movedA)), any());
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.PARTIAL);
+        assertThat(result.recheck()).isEqualTo(new RecheckCounts(2, 1, 0, 1));
+        assertThat(result.failed()).isEqualTo(1);
+        verify(kopisClient).fetchPerformanceDetail(movedB);
+    }
+
+    @Test
+    void 재검증에서_KOPIS_상세가_없으면_삭제하지_않고_로그만_남긴다() {
+        // given
+        String gone = id("GONE", false);
+        db.add(gone);
+        overlappingInDb.add(gone);
+        when(kopisClient.fetchPerformanceDetail(gone)).thenReturn(null);
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then: 실패로 세지 않고, 저장·삭제를 하지 않는다.
+        assertThat(result.status()).isEqualTo(Status.SUCCESS);
+        assertThat(result.recheck()).isEqualTo(new RecheckCounts(1, 0, 1, 0));
+        assertThat(result.failed()).isZero();
+        verify(kopisPerformanceWriter, never()).upsert(any(), any());
+        verify(performanceRepository).findKopisIdsOverlapping(START, END);
+        verifyNoMoreInteractions(performanceRepository); // delete 계열 호출이 없다.
+    }
+
+    @Test
+    void 재검증_대상_조회가_실패하면_재검증_단계에서_ABORTED로_정리한다() {
+        // given
+        when(performanceRepository.findKopisIdsOverlapping(any(), any()))
+                .thenThrow(new DataAccessResourceFailureException("Connection refused"));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.abort().phase()).isEqualTo(Phase.RECHECK);
+        assertThat(result.abort().kopisId()).isNull();
     }
 
     private static KopisSyncRequest daily() {

@@ -15,6 +15,8 @@ import java.util.List;
  * @param failed            개별 공연 처리 실패 수(조각 실패 포함)
  * @param slice             요일별 조각 재검증 건수(DAILY 전용, INSERT_ONLY는 모두 0)
  * @param pageLimits        페이지 상한에 걸려 끝까지 조회하지 못한 곳(단계별로 따로 남는다)
+ * @param recheck           범위 밖 이동 재검증 건수. 실행하지 않았으면 null
+ *                          (INSERT_ONLY이거나, 앞 단계가 중단됐거나 페이지 상한에 걸린 경우)
  * @param abort             중단 위치와 사유(중단되지 않았으면 null)
  */
 public record KopisSyncResult(
@@ -25,12 +27,13 @@ public record KopisSyncResult(
         int failed,
         SliceCounts slice,
         List<PageLimit> pageLimits,
+        RecheckCounts recheck,
         Abort abort) {
 
     public enum Status { SUCCESS, PARTIAL, ABORTED }
 
     /** 동기화 단계. */
-    public enum Phase { CHANGED, FULL_LIST }
+    public enum Phase { CHANGED, FULL_LIST, RECHECK }
 
     public record Chunk(LocalDate startDate, LocalDate endDate) {
     }
@@ -54,11 +57,22 @@ public record KopisSyncResult(
     }
 
     /**
-     * @param phase  중단된 단계
-     * @param chunk  중단된 구간
-     * @param page   중단된 페이지(그 페이지의 목록 조회 또는 그 페이지에 나온 공연 처리 중)
-     * @param reason 사유
+     * @param target   DB에서 기간이 조회 범위와 겹치는데 이번 전체 목록에 없던 공연(이번 실행에서 이미 상세 조회한 공연 제외)
+     * @param updated  ID로 다시 조회해 갱신한 공연
+     * @param notFound KOPIS에 상세가 없어 그대로 둔 공연(삭제하지 않는다. 실패로 세지 않는다)
+     * @param failed   재검증 실패(전체 실패 수에도 포함)
+     *                 끝까지 실행됐다면 target = updated + notFound + failed가 성립한다.
      */
-    public record Abort(Phase phase, Chunk chunk, int page, String reason) {
+    public record RecheckCounts(int target, int updated, int notFound, int failed) {
+    }
+
+    /**
+     * @param phase   중단된 단계
+     * @param chunk   중단된 구간(RECHECK 단계는 null)
+     * @param page    중단된 페이지 — 그 페이지의 목록 조회 또는 그 페이지에 나온 공연 처리 중(RECHECK 단계는 null)
+     * @param kopisId 처리 중이던 공연(목록 조회 중에 멈췄으면 null)
+     * @param reason  사유
+     */
+    public record Abort(Phase phase, Chunk chunk, Integer page, String kopisId, String reason) {
     }
 }
