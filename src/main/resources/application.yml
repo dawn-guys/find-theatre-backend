@@ -106,6 +106,18 @@ server:
     include-stacktrace: never
     include-message: never
     include-exception: false
+  tomcat:
+    remoteip:
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+      # 리버스 프록시의 실제 IP(대역)만 신뢰한다. 이 값은 환경변수(TRUSTED_PROXY_CIDR)로만
+      # 주입하고, 여기서 기본값으로는 절대 매치되지 않는 패턴(^$)을 둔다.
+      # 즉 배포 환경마다 실제 프록시 IP를 명시적으로 넣지 않는 한, X-Forwarded-For는
+      # 무조건 무시되고 실제 접속 IP만 사용된다 (기본값이 안전한 쪽으로 fail-closed).
+      # 10.0.0.0/8, 172.16.0.0/12 같은 사내망 전체를 신뢰하면 같은 대역의 다른 서버/컨테이너가
+      # 헤더를 조작해 로그인 잠금을 우회할 수 있으므로, 반드시 프록시 자신의 IP(또는
+      # 프록시만 속한 아주 좁은 대역)로 좁혀서 TRUSTED_PROXY_CIDR에 넣어야 한다.
+      internal-proxies: ${TRUSTED_PROXY_CIDR:^$}
 
 ---
 # 로컬 개발 전용. 개인별 설정(로그 레벨 등)만 Git에서 제외된 application-local.yml에 둔다.
