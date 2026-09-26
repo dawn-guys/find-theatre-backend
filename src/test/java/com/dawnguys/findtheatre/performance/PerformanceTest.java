@@ -73,6 +73,100 @@ class PerformanceTest {
         assertThat(performance.getUpdatedAt()).isEqualTo(UPDATED_AT);
     }
 
+    @Test
+    void updateFrom은_컬렉션_내용이_같으면_교체하지_않는다() {
+        // given
+        Performance performance = performance("PF1", "이전 이름", null, null, null,
+                List.of("a.jpg", "b.jpg"), List.of(site("예매처 A"), site("예매처 B")));
+        ClearCountingList<String> images = trackImages(performance);
+        ClearCountingList<TicketingSite> sites = trackSites(performance);
+        Performance source = performance("PF1", "새 이름", null, null, null,
+                List.of("a.jpg", "b.jpg"), List.of(site("예매처 A"), site("예매처 B")));
+
+        // when
+        performance.updateFrom(source);
+
+        // then
+        assertThat(performance.getName()).isEqualTo("새 이름");
+        assertThat(images.clears).isZero();
+        assertThat(sites.clears).isZero();
+    }
+
+    @Test
+    void updateFrom은_예매처_순서만_다르면_교체하지_않는다() {
+        // given: 예매처는 순서 컬럼이 없어 DB에서 읽는 순서가 보장되지 않는다.
+        Performance performance = performance("PF1", "이전 이름", null, null, null,
+                List.of(), List.of(site("예매처 A"), site("예매처 B")));
+        ClearCountingList<TicketingSite> sites = trackSites(performance);
+        Performance source = performance("PF1", "새 이름", null, null, null,
+                List.of(), List.of(site("예매처 B"), site("예매처 A")));
+
+        // when
+        performance.updateFrom(source);
+
+        // then
+        assertThat(sites.clears).isZero();
+    }
+
+    @Test
+    void updateFrom은_예매처_개수가_다르면_교체한다() {
+        // given: 같은 예매처가 두 번 있던 것이 한 번으로 바뀜
+        Performance performance = performance("PF1", "이전 이름", null, null, null,
+                List.of(), List.of(site("예매처 A"), site("예매처 A")));
+        ClearCountingList<TicketingSite> sites = trackSites(performance);
+        Performance source = performance("PF1", "새 이름", null, null, null, List.of(), List.of(site("예매처 A")));
+
+        // when
+        performance.updateFrom(source);
+
+        // then
+        assertThat(sites.clears).isEqualTo(1);
+        assertThat(performance.getTicketingSites()).containsExactly(site("예매처 A"));
+    }
+
+    @Test
+    void updateFrom은_소개_이미지_순서가_바뀌면_교체한다() {
+        // given: 소개 이미지는 순서가 의미 있다(@OrderColumn).
+        Performance performance = performance("PF1", "이전 이름", null, null, null, List.of("a.jpg", "b.jpg"), List.of());
+        ClearCountingList<String> images = trackImages(performance);
+        Performance source = performance("PF1", "새 이름", null, null, null, List.of("b.jpg", "a.jpg"), List.of());
+
+        // when
+        performance.updateFrom(source);
+
+        // then
+        assertThat(images.clears).isEqualTo(1);
+        assertThat(performance.getIntroImageUrls()).containsExactly("b.jpg", "a.jpg");
+    }
+
+    /** clear() 호출 횟수를 세어 컬렉션을 교체했는지 확인한다. */
+    private static class ClearCountingList<T> extends ArrayList<T> {
+
+        private int clears;
+
+        ClearCountingList(List<T> values) {
+            super(values);
+        }
+
+        @Override
+        public void clear() {
+            clears++;
+            super.clear();
+        }
+    }
+
+    private static ClearCountingList<String> trackImages(Performance performance) {
+        ClearCountingList<String> images = new ClearCountingList<>(performance.getIntroImageUrls());
+        ReflectionTestUtils.setField(performance, "introImageUrls", images);
+        return images;
+    }
+
+    private static ClearCountingList<TicketingSite> trackSites(Performance performance) {
+        ClearCountingList<TicketingSite> sites = new ClearCountingList<>(performance.getTicketingSites());
+        ReflectionTestUtils.setField(performance, "ticketingSites", sites);
+        return sites;
+    }
+
     private static Performance performance(String kopisId, String name, Theatre theatre,
             LocalDateTime kopisRegisteredAt, LocalDateTime kopisUpdatedAt,
             List<String> introImageUrls, List<TicketingSite> ticketingSites) {

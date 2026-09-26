@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -46,6 +47,9 @@ class KopisPerformanceWriterTest {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private Theatre oldTheatre;
     private Theatre newTheatre;
@@ -115,6 +119,32 @@ class KopisPerformanceWriterTest {
         // then
         Snapshot after = load();
         assertThat(after).usingRecursiveComparison().isEqualTo(before);
+    }
+
+    @Test
+    void 예매처와_소개_이미지가_같으면_update해도_그_행을_다시_쓰지_않는다() {
+        // given
+        writer.upsert(oldDetail(), oldTheatre);
+        List<String> sitesBefore = rowLocations("performance_ticketing_sites");
+        List<String> imagesBefore = rowLocations("performance_intro_images");
+
+        // when: 이름만 바뀌고 예매처·소개 이미지는 같은 상세
+        writer.upsert(detail("바뀐 이름", "2026-09-20 18:30:00", List.of("old-1.jpg", "old-2.jpg"), List.of("이전 예매처")),
+                oldTheatre);
+
+        // then: 공연은 갱신됐고, 컬렉션 행은 지웠다 다시 넣지 않았다(행 위치 ctid가 그대로).
+        assertThat(load().name).isEqualTo("바뀐 이름");
+        assertThat(sitesBefore).hasSize(1);
+        assertThat(rowLocations("performance_ticketing_sites")).isEqualTo(sitesBefore);
+        assertThat(rowLocations("performance_intro_images")).isEqualTo(imagesBefore);
+    }
+
+    /** 공연의 컬렉션 행 위치(PostgreSQL ctid). 행을 지우고 다시 넣으면 바뀐다. */
+    private List<String> rowLocations(String table) {
+        return jdbcTemplate.queryForList(
+                "select ctid::text from " + table
+                        + " where performance_id = (select id from performances where kopis_id = ?) order by 1",
+                String.class, KOPIS_ID);
     }
 
     /**

@@ -17,7 +17,11 @@ import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -138,6 +142,8 @@ public class Performance extends BaseEntity {
      * KOPIS 상세 응답으로 새로 만든 공연(source)의 값으로 이 공연을 갱신한다.
      * id, kopisId, 로컬 감사 필드(createdAt/updatedAt)는 그대로 둔다.
      * 컬렉션은 Hibernate가 관리하는 인스턴스를 유지해야 하므로 새 리스트로 바꾸지 않고 내용만 교체한다.
+     * 내용이 같으면 교체하지 않는다. 특히 예매처는 순서 컬럼이 없는 bag이라, 교체하면 Hibernate가 행을 모두 지우고
+     * 다시 넣기 때문이다(매일 동기화에서 수천 행의 불필요한 쓰기).
      */
     public void updateFrom(Performance source) {
         this.name = source.name;
@@ -162,9 +168,23 @@ public class Performance extends BaseEntity {
         this.kopisUpdatedAt = source.kopisUpdatedAt;
         this.showTimeGuidance = source.showTimeGuidance;
         this.theatre = source.theatre;
-        this.introImageUrls.clear();
-        this.introImageUrls.addAll(source.introImageUrls);
-        this.ticketingSites.clear();
-        this.ticketingSites.addAll(source.ticketingSites);
+        if (!new ArrayList<>(this.introImageUrls).equals(source.introImageUrls)) {
+            this.introImageUrls.clear();
+            this.introImageUrls.addAll(source.introImageUrls);
+        }
+        // bag은 DB에서 읽는 순서가 보장되지 않으므로 순서와 무관하게 비교한다.
+        if (!sameElements(this.ticketingSites, source.ticketingSites)) {
+            this.ticketingSites.clear();
+            this.ticketingSites.addAll(source.ticketingSites);
+        }
+    }
+
+    /** 순서와 무관하게, 같은 값의 개수까지 같으면 true. (Hibernate bag의 equals는 인스턴스 비교라 쓸 수 없다.) */
+    private static <T> boolean sameElements(Collection<T> a, Collection<T> b) {
+        return a.size() == b.size() && countByValue(a).equals(countByValue(b));
+    }
+
+    private static <T> Map<T, Long> countByValue(Collection<T> values) {
+        return values.stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
     }
 }
