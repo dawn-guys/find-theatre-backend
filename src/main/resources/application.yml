@@ -1,22 +1,72 @@
 spring:
   application:
     name: find-theatre-backend
-  profiles:
-    active: local
+
+  # 프로젝트 루트의 .env를 읽는다(로컬용). 서버에서는 파일 없이 OS 환경변수로 주입하며, OS 환경변수가 .env보다 우선한다.
+  # 활성 프로필은 여기서 정하지 않는다: 로컬은 bootRun 설정·IDE 실행 구성, 서버는 systemd ExecStart에서 지정한다.
+  # 변수 목록: docs/docker/configuration.md
+  config:
+    import: optional:file:.env[.properties]
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+    web:
+      pageable:
+        max-page-size: 100
+        default-page-size: 20
 
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
     properties:
-      hibernate:
-        format_sql: true
+      "[hibernate.format_sql]": true
 
-  data:
-    web:
-      pageable:
-        max-page-size: 100
-        default-page-size: 20
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID}
+            client-secret: ${GOOGLE_CLIENT_SECRET}
+            scope:
+              - email
+              - profile
+          kakao:
+            client-id: ${KAKAO_CLIENT_ID}
+            client-secret: ${KAKAO_CLIENT_SECRET}
+            client-authentication-method: client_secret_post
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            client-name: Kakao
+            scope:
+              - account_email
+        provider:
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
 
 springdoc:
   swagger-ui:
@@ -28,11 +78,25 @@ springdoc:
   default-consumes-media-type: application/json
   default-produces-media-type: application/json
 
+jwt:
+  secret: ${JWT_SECRET}
+  access-token-expiration: 1800000 # 30분(ms)
+  refresh-token-expiration: 1209600000 # 14일(ms)
+
 kopis:
   base-url: http://kopis.or.kr/openApi/restful
+  api-key: ${KOPIS_API_KEY:}
 
 naver-map:
   base-url: https://maps.apigw.ntruss.com
+  client-id: ${NAVER_MAP_CLIENT_ID:}
+  client-secret: ${NAVER_MAP_CLIENT_SECRET:}
+
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
+  oauth2:
+    redirect-uri: ${APP_OAUTH2_REDIRECT_URI}
 
 server:
   error:
@@ -42,3 +106,19 @@ server:
     include-stacktrace: never
     include-message: never
     include-exception: false
+
+---
+# 로컬 개발 전용. 개인별 설정(로그 레벨 등)만 Git에서 제외된 application-local.yml에 둔다.
+spring:
+  config:
+    activate:
+      on-profile: local
+  jpa:
+    hibernate:
+      ddl-auto: update # 로컬은 엔티티 기준으로 스키마를 자동 반영한다. 서버는 validate + docs/sql 스크립트.
+
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  oauth2:
+    redirect-uri: ${APP_OAUTH2_REDIRECT_URI:http://localhost:3000/oauth/callback}
