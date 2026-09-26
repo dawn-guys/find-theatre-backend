@@ -11,8 +11,9 @@ spring:
     hibernate:
       ddl-auto: create-drop # 테스트 DB에는 지켜야 할 데이터가 없다.
 
-  # 아래부터는 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값이다. 개인 application-local.yml과 무관하게
-  # ./gradlew build 결과가 같도록 테스트용 값을 둔다. 실제 로그인에 쓰이지 않는 가짜 값이다.
+  # 아래부터는 앱 전체를 띄우는 데 필요한데 커밋된 설정에도, docs/local-setup-guide.md의 application-local.yml
+  # 예시에도 없는 값이다. 그 예시대로 만든 application-local.yml이면 추가 설정 없이 ./gradlew build가 통과하도록
+  # 테스트용 값을 둔다. 실제 로그인에 쓰이지 않는 가짜 값이다. (jwt, mail 등은 local 프로필에서 가져온다.)
   security:
     oauth2:
       client:

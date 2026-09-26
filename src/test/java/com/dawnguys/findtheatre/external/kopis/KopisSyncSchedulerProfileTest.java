@@ -1,19 +1,30 @@
 package com.dawnguys.findtheatre.external.kopis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.SliceCounts;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Status;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.scheduling.config.CronTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * 스케줄러가 dev·prod 프로필에서만 등록되는지 실제 앱 컨텍스트로 확인한다. KOPIS는 호출하지 않는다.
+ * 스케줄러가 dev·prod 프로필에서만 등록되는지 실제 앱 컨텍스트로 확인한다.
+ * dev 컨텍스트는 실제로 예약 작업이 등록되므로, 테스트 중 예약 시각(06:00)이 되더라도 KOPIS를 호출하지 않도록
+ * 동기화 서비스를 mock으로 바꾼다.
  */
 class KopisSyncSchedulerProfileTest {
 
@@ -40,8 +51,20 @@ class KopisSyncSchedulerProfileTest {
     @ActiveProfiles({"local", "test", "dev"})
     class dev_프로필 {
 
+        @MockitoBean
+        private KopisPerformanceSyncService kopisPerformanceSyncService;
+
         @Autowired
         private ScheduledTaskHolder scheduledTaskHolder;
+
+        @Autowired
+        private KopisSyncScheduler scheduler;
+
+        @BeforeEach
+        void setUp() {
+            when(kopisPerformanceSyncService.sync(any())).thenReturn(new KopisSyncResult(Status.SUCCESS, 0, 0, 0, 0,
+                    new ListedCounts(0, 0, 0, 0, true), new SliceCounts(0, 0, 0, 0), List.of(), null, null));
+        }
 
         @Test
         void 스케줄러가_dev_시각_06시로_등록된다() {
@@ -52,6 +75,14 @@ class KopisSyncSchedulerProfileTest {
                     .toList();
 
             assertThat(cronExpressions).containsExactly("0 0 6 * * *");
+        }
+
+        @Test
+        void 예약된_스케줄러는_실제_동기화_서비스가_아닌_mock을_쓴다() {
+            // 작업을 실행하지 않고 주입된 의존성만 확인한다(mock 연결이 잘못됐을 때 테스트가 KOPIS를 호출하지 않도록).
+            Object injected = ReflectionTestUtils.getField(scheduler, "kopisPerformanceSyncService");
+
+            assertThat(Mockito.mockingDetails(injected).isMock()).isTrue();
         }
     }
 }

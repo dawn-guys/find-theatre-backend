@@ -124,7 +124,7 @@
      - URL: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}`. 호스트·포트는 개발 DB와 같은 PostgreSQL을 가리키므로, 포트를 바꿔 쓰거나 다른 호스트의 PostgreSQL을 쓰는 환경도 같은 값을 주면 되고 DB 이름만 달라진다.
      - 계정: `${TEST_DB_USERNAME:findtheatre_test}` / `${TEST_DB_PASSWORD:findtheatre_test}`. 로컬 전용 테스트 계정이라 기본 비밀번호를 둔다(서버에는 만들지 않는다).
      - `ddl-auto`는 `create-drop`. 테스트 DB에는 지켜야 할 데이터가 없다.
-     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값은 테스트용 가짜 값을 둔다. 개인 `application-local.yml`에 무엇이 있든 `./gradlew build`가 같은 결과를 내게 하기 위함이다(1단계에서 보류한 항목). 구현하면서 확인한 값은 `app.oauth2.redirect-uri`, `app.cors.allowed-origins`, OAuth2 클라이언트 등록(`spring.security.oauth2.client.registration.google` — 없으면 `ClientRegistrationRepository` 빈이 없어 `SecurityConfig`가 실패) 세 가지다.
+     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에도, `local-setup-guide.md`의 `application-local.yml` 예시에도 없는 값은 테스트용 가짜 값을 둔다. 그 예시대로 만든 개인 설정이면 추가 설정 없이 `./gradlew build`가 통과하게 하기 위함이다(1단계에서 보류한 항목). `jwt`·`spring.mail` 등은 여전히 `local` 프로필에서 가져오므로 `application-local.yml` 자체는 필요하다(6단계 문서 점검에서 문구 정정). 구현하면서 확인한 값은 `app.oauth2.redirect-uri`, `app.cors.allowed-origins`, OAuth2 클라이언트 등록(`spring.security.oauth2.client.registration.google` — 없으면 `ClientRegistrationRepository` 빈이 없어 `SecurityConfig`가 실패) 세 가지다.
    - 적용 방법(둘 다 한다):
      - `build.gradle`의 `test` 태스크에 `spring.profiles.active=local,test`를 시스템 속성으로 준다. `./gradlew build`로 도는 모든 테스트에 적용되고, 앞으로 추가될 테스트가 프로필 지정을 빠뜨려도 막아준다.
      - DB 연동 테스트 클래스(`FindTheatreApplicationTests`, writer 테스트)에 `@ActiveProfiles({"local", "test"})`를 붙인다. IDE가 Gradle 없이 테스트를 돌릴 때를 위한 것이다. (`chore/docker-local-env`가 같은 줄에 `@ActiveProfiles("local")`을 넣어 머지 시 작은 충돌이 난다 → `{"local", "test"}`로 해결.)
@@ -326,7 +326,7 @@
 
 **목표:** 서버에서 도는 코드답게 로그를 정리하고, 팀원이 동작을 알 수 있게 문서화한다.
 
-**변경 파일:** `KopisPerformanceSyncService`, `KopisTheatreSyncService`, `KopisApiThrottle`, `docs/kopis-import-guide.md`
+**변경 파일:** `KopisPerformanceSyncService`, `KopisTheatreSyncService`, `KopisApiThrottle`, `docs/kopis-import-guide.md`. 구현하면서 추가: `KopisSyncResult`(목록 건수), `docs/test-db-guide.md`(신규), `README.md`·`docs/local-setup-guide.md`(링크 한 줄씩), 관련 테스트
 
 **할 일**
 
@@ -334,18 +334,50 @@
 2. `docs/kopis-import-guide.md`에 "개발·운영 서버 매일 동기화" 절을 추가한다: 실행 조건(dev·prod), 시각(prod 04:00·dev 06:00, `kopis.sync.cron`), 범위, 변경분 갱신·요일별 조각 재검증·범위 밖 재검증, 복구 보장 범위, 결과 상태의 뜻, 실행 시간 한도(새 작업을 시작하지 않는 한도이며 종료 시각·실행 겹침은 보장하지 않음), 빈 DB의 첫 실행은 전체 insert라 오래 걸림.
 3. DB 테스트 규칙을 문서에 남긴다(가이드 또는 README): DB에 붙는 테스트는 `@ActiveProfiles({"local", "test"})`로 테스트 전용 DB·계정(`findtheatre_test`)만 쓴다, 준비 스크립트 실행 방법(기존 볼륨에도 적용, 여러 번 실행해도 안전, 기존 계정·DB의 권한이 기대와 다르면 멈추며 이때 확인할 것), 접속 환경변수(`DB_HOST`, `DB_PORT`, `TEST_DB_NAME`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`), 두 겹 보호(계정 권한이 실제 보호, DB 이름 확인은 보조), 같은 PostgreSQL을 공유할 때는 사람마다 테스트 DB 이름을 나눌 것.
 
-**진행 상황:** 미착수
+**5단계에서 추가된 할 일(개선 1~3)**
+
+4. 가이드에 "빈 DB의 첫 채우기는 이틀에 걸친다(첫날 `ABORTED`는 정상)"를 적는다.
+5. 가이드와 결과 주석에 "`갱신`은 상세 조회해 반영한 건수이며, 실제로 바뀐 건수가 아니다"를 적는다.
+6. 종료 요약에 `전체 목록에서 본 공연: N건 = DB에 있음 + 없음`을 추가해, 범위의 공연이 모두 들어갔는지 숫자로 확인할 수 있게 한다.
+
+**구현 메모**
+
+- **로그 레벨:**
+  - 경고성 로그(재시도, 상한, 건별 실패, 극장 검색)는 WARN이다. 문구 앞의 `경고:`는 가이드와 맞추려고 그대로 두었다.
+  - 중단 로그는 ERROR이다. 예상하지 못한 오류는 스택 트레이스를 함께 남긴다.
+  - 종료 요약(모든 줄)은 결과 상태에 따라 SUCCESS INFO, PARTIAL WARN, ABORTED ERROR이다. 스케줄러의 최종 한 줄도 같은 기준이다.
+- **목록 건수:** 전체 목록에서 본 공연마다 `있음`·`없음`을 확인했을 때만 센다. 확인 전에 실행이 중단됐거나 DB 조회가 실패한 공연은 `미확인`이다. `total = inDb + missing + unknown`이다.
+  - 변경분 단계에서 저장에 실패했지만 원래 DB에 있던 공연도 "있음"으로 센다(존재 확인).
+  - 존재를 확인한 기존 공연은 조각 재검증이 중단돼도 "있음"이다.
+  - `complete`는 전체 목록을 모든 구간에서 끝까지 봤는지다(중단 없음, 전체 목록 단계의 페이지 상한 없음). "모두 들어갔다"는 `complete`이고 `없음`·`미확인`이 0일 때만 말할 수 있다.
+  - 리뷰에서 처음 방식(`있음 = 전체 - 없음`)이 중단된 신규 공연을 "있음"으로 센다는 지적을 받아 고쳤다.
+- **로컬 적재 로그:** 로컬 적재(insert만) 로그는 기존 종료 줄을 유지하고, 그 아래에 목록 건수 줄을 추가했다.
+
+**진행 상황:** 완료. `./gradlew build`는 Docker·Homebrew 테스트 DB에서 모두 통과했다(리뷰 반영 후 61개 테스트). 뮤테이션으로도 확인했다(PARTIAL 요약을 INFO로, 변경분 실패 공연을 존재 확인 없이 "없음"으로, 새 공연 저장 실패를 "없음"으로 세지 않음 — 세 경우 모두 해당 테스트 실패). 리뷰 반영 뒤 세 가지를 더 확인했다: 예전 방식(`있음 = 전체 - 없음`), 전체 목록 상한을 완료로 봄, dev 컨텍스트에서 mock 제거. 모두 해당 테스트가 실패했다.
 
 **확인 체크리스트**
 
-- [ ] KOPIS 관련 코드에 `System.out`이 남아 있지 않다.
-- [ ] 결과 상태별 로그 레벨이 계획과 같다.
-- [ ] 로그 문구가 가이드 문서의 설명과 일치한다.
-- [ ] 가이드에 로컬 적재(`kopis-import`)와 서버 매일 동기화가 구분돼 설명돼 있다.
-- [ ] DB 테스트 규칙(테스트 프로필, 테스트 전용 DB·계정, 준비 스크립트 실행 방법, 접속 환경변수, 두 겹 보호, 공유 시 이름 분리)이 문서에 있다.
-- [ ] `./gradlew build` 통과.
+- [x] KOPIS 관련 코드에 `System.out`이 남아 있지 않다(`src/main/java` 전체에서 0건).
+- [x] 결과 상태별 로그 레벨이 계획과 같다. 로그 출력을 잡는 테스트로 서비스 종료 요약과 스케줄러 로그 둘 다 확인했다.
+- [x] 로그 문구가 가이드 문서의 설명과 일치한다(가이드에 인용한 문구 16개를 코드와 대조).
+- [x] 가이드에 로컬 적재(`kopis-import`)와 서버 매일 동기화가 구분돼 설명돼 있다.
+- [x] DB 테스트 규칙(테스트 프로필, 테스트 전용 DB·계정, 준비 스크립트 실행 방법, 접속 환경변수, 두 겹 보호, 공유 시 이름 분리)이 문서에 있다(`docs/test-db-guide.md`, README와 로컬 설정 가이드에서 링크).
+- [x] 가이드에 첫 채우기(이틀)와 `갱신` 건수의 뜻이 설명돼 있다(개선 1·2).
+- [x] 종료 요약에 목록 건수(있음·없음·미확인, 목록 조회 완료 여부)가 나오고, 저장 실패·변경분 실패·insert만 모드에서 건수가 맞다(테스트, 개선 3).
+- [x] 신규 공연 처리 중 중단, DB 존재 확인 실패는 `미확인`으로, 조각 재검증 중 중단된 기존 공연은 `있음`으로 센다. 전체 목록이 페이지 상한에 걸리면 목록 조회 미완료, 변경분만 걸리면 완료로 본다(테스트, 리뷰 반영).
+- [x] 가이드가 "모두 들어갔다"의 조건을 목록 조회 완료, 없음 0, 미확인 0으로 설명한다(리뷰 반영).
+- [x] dev 프로필 컨텍스트 테스트가 실제 KOPIS를 호출하지 않는다. 동기화 서비스를 mock으로 바꿨고, 스케줄러에 mock이 주입됐는지 작업을 실행하지 않고 확인한다(리뷰 반영, 5단계 테스트 보완).
+- [x] `./gradlew build` 통과.
 
 ---
+
+## 후속 과제 (5단계 실제 실행에서 발견)
+
+| # | 과제 | 영향 | 해결 방향 | 스키마 변경 |
+| --- | --- | --- | --- | --- |
+| 4 | 예매처 URL이 255자를 넘는 공연이 저장에 실패한다(`PF300163`) | 매일 `PARTIAL`이 남아 진짜 실패를 가린다. 해당 공연이 서비스에 안 나온다. | `performance_ticketing_sites.url`을 `TEXT`로 바꾸고 번호 SQL을 만든다. KOPIS에서 오는 다른 `varchar(255)` 컬럼도 함께 점검한다. 별도 브랜치·PR로 진행한다. | 있음 |
+| 5 | 예매처 행을 값이 같아도 매번 지웠다가 다시 넣는다(2차 실행에서 1,723행) | 기능 문제는 없지만 매일 수천 행을 불필요하게 쓴다. | `updateFrom`에서 내용이 다를 때만 컬렉션을 교체한다. `TicketingSite`에 값 비교를 추가한다. 이 브랜치에서 작은 커밋으로 진행한다. | 없음 |
+| 6 | KOPIS 차단이 수백 회 호출마다 걸려 실행 시간의 상당 부분을 기다리며 보낸다 | 첫 채우기가 한도를 넘는 원인 중 하나다. | 서버에서 며칠 돌린 로그(차단 횟수, 소요 시간)를 보고 스로틀 수치를 조정한다. | 없음 |
 
 ## 범위 밖
 

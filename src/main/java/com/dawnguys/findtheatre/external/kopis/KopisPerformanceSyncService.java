@@ -2,6 +2,7 @@ package com.dawnguys.findtheatre.external.kopis;
 
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Abort;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Chunk;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.PageLimit;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Phase;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.RecheckCounts;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -36,6 +38,7 @@ import org.springframework.web.client.RestClientException;
  *
  * KOPIS 호출은 트랜잭션 밖에서 하고, 저장만 KopisPerformanceWriter의 트랜잭션 안에서 한다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class KopisPerformanceSyncService {
@@ -58,7 +61,7 @@ public class KopisPerformanceSyncService {
     public KopisSyncResult sync(KopisSyncRequest request) {
         SyncRun run = new SyncRun(request);
         if (request.isDaily()) {
-            System.out.printf("KOPIS 공연 동기화 시작 - 범위: %s~%s, 변경분 기준: %s 이후, 오늘 조각: %d%n",
+            log.info("KOPIS 공연 동기화 시작 - 범위: {}~{}, 변경분 기준: {} 이후, 오늘 조각: {}",
                     request.startDate(), request.endDate(), request.changedSince(), sliceOf(request.today()));
         }
 
@@ -67,25 +70,26 @@ public class KopisPerformanceSyncService {
                 forEachListedPerformance(run, Phase.CHANGED, request.changedSince(), item -> handleChanged(run, item));
             }
             forEachListedPerformance(run, Phase.FULL_LIST, null, item -> handleListed(run, item));
+            run.fullListCompleted = run.pageLimits.stream().noneMatch(limit -> limit.phase() == Phase.FULL_LIST);
             if (request.isDaily()) {
                 // 목록을 끝까지 보지 못했으면 멀쩡한 공연을 "목록에서 빠졌다"고 오판하므로 재검증하지 않는다.
                 // (앞 단계가 중단됐으면 예외로 여기까지 오지 않는다.)
                 if (run.pageLimits.isEmpty()) {
                     recheckUnlisted(run);
                 } else {
-                    System.out.println("경고: 페이지 상한에 걸린 구간이 있어 범위 밖 재검증을 건너뜁니다.");
+                    log.warn("경고: 페이지 상한에 걸린 구간이 있어 범위 밖 재검증을 건너뜁니다.");
                 }
             }
         } catch (RestClientException e) {
             run.abort("KOPIS 호출 실패(재시도 소진) - " + e.getMessage());
-            System.out.printf("KOPIS 호출 실패로 적재를 중단합니다 - %s%n", e.getMessage());
+            log.error("KOPIS 호출 실패로 적재를 중단합니다 - {}", e.getMessage());
         } catch (KopisSyncAbortedException e) {
             run.abort(e.getMessage());
-            System.out.printf("KOPIS 적재가 중단됐습니다 - %s%n", e.getMessage());
+            log.error("KOPIS 적재가 중단됐습니다 - {}", e.getMessage());
         } catch (RuntimeException e) {
             // 공연 1건의 문제가 아닌 오류(DB 접속 불가, 목록 처리 중 DB 조회 실패 등). 어떤 경우든 결과와 요약은 남긴다.
             run.abort("예상하지 못한 오류 - " + e);
-            System.out.printf("오류로 적재를 중단합니다 - %s%n", e);
+            log.error("오류로 적재를 중단합니다 - {}", e.toString(), e);
         }
 
         KopisSyncResult result = run.toResult();
@@ -112,7 +116,7 @@ public class KopisPerformanceSyncService {
                 chunkStart = chunkStart.plusDays(MAX_DATE_RANGE_DAYS)) {
             Chunk chunk = new Chunk(chunkStart, minDate(chunkStart.plusDays(MAX_DATE_RANGE_DAYS - 1), request.endDate()));
             if (request.isDaily()) {
-                System.out.printf("[%s] %s~%s 구간 조회%n", phase, chunk.startDate(), chunk.endDate());
+                log.info("[{}] {}~{} 구간 조회", phase, chunk.startDate(), chunk.endDate());
             }
 
             // 상한 페이지 다음 페이지까지 조회해 본다. 거기에도 데이터가 있을 때만 "상한에 걸렸다"고 판단한다
@@ -124,7 +128,7 @@ public class KopisPerformanceSyncService {
                     break;
                 }
                 if (page > MAX_PAGES_PER_CHUNK) {
-                    System.out.printf("경고: %s~%s 구간이 페이지 상한(%d)에 도달해 중단했습니다.%n",
+                    log.warn("경고: {}~{} 구간이 페이지 상한({})에 도달해 중단했습니다.",
                             chunk.startDate(), chunk.endDate(), MAX_PAGES_PER_CHUNK);
                     run.pageLimits.add(new PageLimit(phase, chunk, MAX_PAGES_PER_CHUNK));
                     break;
@@ -159,13 +163,18 @@ public class KopisPerformanceSyncService {
                 run.sliceTarget++;
                 run.sliceExcluded++;
             }
+            // 변경분 갱신에서 저장에 실패했더라도 원래 DB에 있던 공연이면 목록 기준으로는 "DB에 있음"이다.
+            run.countListed(run.saved.contains(kopisId) || performanceRepository.existsByKopisId(kopisId));
             return;
         }
+        // 아래에서 존재 확인·저장이 끝나기 전에 실행이 중단되면(예외) 이 공연은 "미확인"으로 남는다.
         if (!performanceRepository.existsByKopisId(kopisId)) {
             run.processed.add(kopisId);
-            saveListed(run, kopisId);
+            run.countListed(saveListed(run, kopisId));
             return;
         }
+        // DB에 있음을 확인했다. 이후 조각 재검증이 실패하거나 중단돼도 DB에는 있다.
+        run.countListed(true);
         if (todaysSlice) {
             run.sliceTarget++;
             run.processed.add(kopisId);
@@ -192,7 +201,7 @@ public class KopisPerformanceSyncService {
                 .filter(kopisId -> !run.listed.contains(kopisId) && !run.processed.contains(kopisId))
                 .sorted()
                 .toList();
-        System.out.printf("[%s] 목록에 없던 공연 %d건 재조회%n", Phase.RECHECK, targets.size());
+        log.info("[{}] 목록에 없던 공연 {}건 재조회", Phase.RECHECK, targets.size());
         run.recheckTarget = targets.size();
 
         for (String kopisId : targets) {
@@ -201,7 +210,7 @@ public class KopisPerformanceSyncService {
             switch (saveFromKopis(run, kopisId)) {
                 case SAVED -> run.recheckUpdated++;
                 case NOT_FOUND -> {
-                    System.out.printf("정보: %s 상세 조회 결과가 없습니다(KOPIS에서 삭제됐을 수 있음). 삭제하지 않고 그대로 둡니다.%n", kopisId);
+                    log.info("정보: {} 상세 조회 결과가 없습니다(KOPIS에서 삭제됐을 수 있음). 삭제하지 않고 그대로 둡니다.", kopisId);
                     run.recheckNotFound++;
                 }
                 case FAILED -> run.recheckFailed++;
@@ -217,7 +226,7 @@ public class KopisPerformanceSyncService {
     private boolean saveListed(SyncRun run, String mt20id) {
         SaveOutcome outcome = saveFromKopis(run, mt20id);
         if (outcome == SaveOutcome.NOT_FOUND) {
-            System.out.printf("경고: %s 상세 조회 결과가 없어 건너뜁니다.%n", mt20id);
+            log.warn("경고: {} 상세 조회 결과가 없어 건너뜁니다.", mt20id);
             run.failed++;
         }
         return outcome == SaveOutcome.SAVED;
@@ -245,6 +254,7 @@ public class KopisPerformanceSyncService {
             } else {
                 run.updated++;
             }
+            run.saved.add(mt20id);
             return SaveOutcome.SAVED;
         } catch (RestClientException | KopisSyncAbortedException e) {
             // KOPIS 호출 자체가 실패했거나(차단/네트워크 오류 등) 실행을 멈추라는 신호(인터럽트·실행 시간 한도)라서
@@ -256,7 +266,7 @@ public class KopisPerformanceSyncService {
         } catch (Exception e) {
             // 이 공연 한 건의 데이터 형식·저장 문제(예: 예상 밖 날짜 포맷)일 뿐이므로
             // 이 건만 건너뛰고 계속 진행한다.
-            System.out.printf("경고: %s 적재 중 오류로 건너뜁니다 - %s%n", mt20id, e);
+            log.warn("경고: {} 적재 중 오류로 건너뜁니다 - {}", mt20id, e.toString());
             run.failed++;
             return SaveOutcome.FAILED;
         }
@@ -268,35 +278,54 @@ public class KopisPerformanceSyncService {
                 deadline);
     }
 
+    private static String listedLine(ListedCounts listed) {
+        return String.format("  전체 목록에서 본 공연: %d건 = DB에 있음: %d건 + 없음: %d건 + 미확인: %d건 (목록 조회: %s)",
+                listed.total(), listed.inDb(), listed.missing(), listed.unknown(),
+                listed.complete() ? "끝까지 완료" : "완료되지 않음(중단 또는 페이지 상한)");
+    }
+
+    /** 종료 요약. 결과 상태에 따라 SUCCESS는 info, PARTIAL은 warn, ABORTED는 error로 남긴다. */
     private static void printSummary(KopisSyncRequest request, KopisSyncResult result) {
+        List<String> lines = new ArrayList<>();
+        ListedCounts listed = result.listed();
         if (!request.isDaily()) {
-            System.out.printf("KOPIS 공연 적재 종료 - 신규: %d건, 스킵(이미 존재): %d건, 실패: %d건%n",
-                    result.inserted(), result.skipped(), result.failed());
-            return;
-        }
-        SliceCounts slice = result.slice();
-        System.out.printf("KOPIS 공연 동기화 종료 - 상태: %s, 신규: %d건, 갱신: %d건, 스킵: %d건, 실패: %d건%n",
-                result.status(), result.inserted(), result.updated(), result.skipped(), result.failed());
-        System.out.printf("  조각 재검증 - 오늘 조각 대상: %d건 = 앞 단계에서 제외: %d건 + 조각 갱신: %d건 + 조각 실패: %d건%n",
-                slice.target(), slice.excluded(), slice.updated(), slice.failed());
-        RecheckCounts recheck = result.recheck();
-        if (recheck == null) {
-            System.out.println("  범위 밖 재검증 - 하지 않음(앞 단계가 중단됐거나 페이지 상한에 걸림)");
+            lines.add(String.format("KOPIS 공연 적재 종료 - 신규: %d건, 스킵(이미 존재): %d건, 실패: %d건",
+                    result.inserted(), result.skipped(), result.failed()));
+            lines.add(listedLine(listed));
         } else {
-            System.out.printf("  범위 밖 재검증 - 대상: %d건 = 갱신: %d건 + KOPIS에 없음: %d건 + 실패: %d건%n",
-                    recheck.target(), recheck.updated(), recheck.notFound(), recheck.failed());
+            SliceCounts slice = result.slice();
+            lines.add(String.format("KOPIS 공연 동기화 종료 - 상태: %s, 신규: %d건, 갱신: %d건, 스킵: %d건, 실패: %d건",
+                    result.status(), result.inserted(), result.updated(), result.skipped(), result.failed()));
+            lines.add(listedLine(listed));
+            lines.add(String.format("  조각 재검증 - 오늘 조각 대상: %d건 = 앞 단계에서 제외: %d건 + 조각 갱신: %d건 + 조각 실패: %d건",
+                    slice.target(), slice.excluded(), slice.updated(), slice.failed()));
+            RecheckCounts recheck = result.recheck();
+            if (recheck == null) {
+                lines.add("  범위 밖 재검증 - 하지 않음(앞 단계가 중단됐거나 페이지 상한에 걸림)");
+            } else {
+                lines.add(String.format("  범위 밖 재검증 - 대상: %d건 = 갱신: %d건 + KOPIS에 없음: %d건 + 실패: %d건",
+                        recheck.target(), recheck.updated(), recheck.notFound(), recheck.failed()));
+            }
         }
         for (PageLimit limit : result.pageLimits()) {
-            System.out.printf("  페이지 상한: %s 단계, %s~%s 구간, %d페이지까지만 처리%n", limit.phase(),
-                    limit.chunk().startDate(), limit.chunk().endDate(), limit.lastPage());
+            lines.add(String.format("  페이지 상한: %s 단계, %s~%s 구간, %d페이지까지만 처리", limit.phase(),
+                    limit.chunk().startDate(), limit.chunk().endDate(), limit.lastPage()));
         }
         if (result.abort() != null) {
             Abort abort = result.abort();
             String where = abort.chunk() != null
                     ? String.format("%s~%s 구간, %d페이지", abort.chunk().startDate(), abort.chunk().endDate(), abort.page())
                     : "구간 없음";
-            System.out.printf("  중단 위치: %s 단계, %s, 공연: %s - %s%n", abort.phase(), where,
-                    abort.kopisId() != null ? abort.kopisId() : "-", abort.reason());
+            lines.add(String.format("  중단 위치: %s 단계, %s, 공연: %s - %s", abort.phase(), where,
+                    abort.kopisId() != null ? abort.kopisId() : "-", abort.reason()));
+        }
+
+        for (String line : lines) {
+            switch (result.status()) {
+                case SUCCESS -> log.info(line);
+                case PARTIAL -> log.warn(line);
+                case ABORTED -> log.error(line);
+            }
         }
     }
 
@@ -310,6 +339,8 @@ public class KopisPerformanceSyncService {
         private final KopisSyncRequest request;
         // 이번 실행에서 상세 조회를 시도한 공연(성공·실패 무관). 같은 공연을 두 번 조회하지 않는다.
         private final Set<String> processed = new HashSet<>();
+        // 이번 실행에서 저장에 성공한 공연.
+        private final Set<String> saved = new HashSet<>();
         // 전체 목록에서 본 공연. 범위 밖 재검증에서 "목록에 없던 공연"을 찾을 때 쓴다.
         private final Set<String> listed = new HashSet<>();
         private final List<PageLimit> pageLimits = new ArrayList<>();
@@ -318,6 +349,10 @@ public class KopisPerformanceSyncService {
         private int updated;
         private int skipped;
         private int failed;
+        // 전체 목록에서 본 공연 중 DB에 있음·없음을 확인한 수. 나머지는 미확인이다.
+        private int listedInDb;
+        private int listedMissing;
+        private boolean fullListCompleted;
         private int sliceTarget;
         private int sliceExcluded;
         private int sliceUpdated;
@@ -345,6 +380,14 @@ public class KopisPerformanceSyncService {
             this.currentKopisId = null;
         }
 
+        private void countListed(boolean inDb) {
+            if (inDb) {
+                listedInDb++;
+            } else {
+                listedMissing++;
+            }
+        }
+
         private void abort(String reason) {
             this.abort = new Abort(currentPhase, currentChunk, currentPage, currentKopisId, reason);
         }
@@ -359,6 +402,8 @@ public class KopisPerformanceSyncService {
                 status = Status.SUCCESS;
             }
             return new KopisSyncResult(status, inserted, updated, skipped, failed,
+                    new ListedCounts(listed.size(), listedInDb, listedMissing,
+                            listed.size() - listedInDb - listedMissing, fullListCompleted),
                     new SliceCounts(sliceTarget, sliceExcluded, sliceUpdated, sliceFailed),
                     List.copyOf(pageLimits),
                     recheckTarget < 0 ? null

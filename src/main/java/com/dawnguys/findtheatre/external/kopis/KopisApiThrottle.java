@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.external.kopis;
 
 import java.util.function.Supplier;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
@@ -8,6 +9,7 @@ import org.springframework.web.client.RestClientException;
  * KOPIS 호출 속도 제한과 차단 시 재시도를 담당한다. KOPIS를 호출하는 모든 서비스가 이 빈을 공유해서
  * 실제 초당 호출 수가 서비스 경계와 무관하게 하나로 관리되게 한다.
  */
+@Slf4j
 @Component
 public class KopisApiThrottle {
 
@@ -52,7 +54,7 @@ public class KopisApiThrottle {
                 }
                 long backoffMillis = RETRY_BACKOFF_BASE_MILLIS * (1L << (attempt - 1));
                 deadline.checkBeforeWait(backoffMillis, e);
-                System.out.printf("경고: KOPIS 호출 실패(시도 %d/%d), %d초 후 재시도 - %s%n",
+                log.warn("경고: KOPIS 호출 실패(시도 {}/{}), {}초 후 재시도 - {}",
                         attempt, MAX_RETRIES, backoffMillis / 1000, e.getMessage());
                 sleep(backoffMillis);
             }

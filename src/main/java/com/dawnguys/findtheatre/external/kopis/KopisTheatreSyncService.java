@@ -6,8 +6,10 @@ import com.dawnguys.findtheatre.theatre.Theatre;
 import com.dawnguys.findtheatre.theatre.TheatreRepository;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class KopisTheatreSyncService {
@@ -23,7 +25,7 @@ public class KopisTheatreSyncService {
     public Theatre createTheatre(String mt10id, String fallbackName, KopisSyncDeadline deadline) {
         KopisFacilityDetailItem detail = kopisApiThrottle.call(() -> kopisClient.fetchFacilityDetail(mt10id), deadline);
         if (detail == null) {
-            System.out.printf("경고: %s 공연시설상세 조회 결과가 없어 이름만 저장합니다.%n", mt10id);
+            log.warn("경고: {} 공연시설상세 조회 결과가 없어 이름만 저장합니다.", mt10id);
             return theatreRepository.save(Theatre.builder().kopisId(mt10id).name(fallbackName).build());
         }
 
@@ -40,7 +42,7 @@ public class KopisTheatreSyncService {
         if (matches.size() == 1) {
             return new String[] { matches.get(0).getSido(), matches.get(0).getGugun() };
         }
-        System.out.printf("경고: %s(%s) 시도/구군 검색 결과가 %d건이라 비워둡니다.%n", facilityName, mt10id, matches.size());
+        log.warn("경고: {}({}) 시도/구군 검색 결과가 {}건이라 비워둡니다.", facilityName, mt10id, matches.size());
         return new String[] { null, null };
     }
 }

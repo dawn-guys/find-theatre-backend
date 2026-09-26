@@ -88,3 +88,4 @@ KOPIS Open API 연동에 필요합니다. `api-key`는 팀 Notion에서 확인�
 
 - `kopis.api-key`, `spring.mail.password`, `jwt.secret` 등 민감한 값은 이 문서에도, 코드 저장소에도 직접 적지 않습니다. 팀 Notion 또는 단톡방에서 확인하세요.
 - 새 설정 항목이 추가되면 이 문서도 함께 업데이트해주세요.
+- `./gradlew build`(테스트)는 개발 DB가 아니라 테스트 전용 DB를 씁니다. 처음 한 번 준비가 필요합니다: [`test-db-guide.md`](./test-db-guide.md)

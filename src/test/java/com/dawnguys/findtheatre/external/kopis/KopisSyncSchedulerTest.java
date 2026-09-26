@@ -7,6 +7,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Abort;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Phase;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.SliceCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Status;
 import com.dawnguys.findtheatre.support.MutableClock;
@@ -17,12 +20,16 @@ import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class KopisSyncSchedulerTest {
 
     @Mock
@@ -36,8 +43,7 @@ class KopisSyncSchedulerTest {
         // given
         LocalDate today = LocalDate.of(2026, 9, 26);
         MutableClock clock = new MutableClock(Instant.parse("2026-09-25T19:00:00Z"), ZoneOffset.UTC);
-        when(kopisPerformanceSyncService.sync(any())).thenReturn(
-                new KopisSyncResult(Status.SUCCESS, 0, 0, 0, 0, new SliceCounts(0, 0, 0, 0), List.of(), null, null));
+        when(kopisPerformanceSyncService.sync(any())).thenReturn(result(Status.SUCCESS));
 
         // when
         scheduler.syncDaily(today, clock);
@@ -57,5 +63,26 @@ class KopisSyncSchedulerTest {
         assertThatCode(() -> request.deadline().checkBeforeCall()).doesNotThrowAnyException();
         clock.advance(Duration.ofSeconds(1));
         assertThatThrownBy(() -> request.deadline().checkBeforeCall()).isInstanceOf(KopisSyncAbortedException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SUCCESS, INFO", "PARTIAL, WARN", "ABORTED, ERROR"})
+    void 결과_상태에_따라_로그_레벨을_나눈다(Status status, String level, CapturedOutput output) {
+        // given
+        when(kopisPerformanceSyncService.sync(any())).thenReturn(result(status));
+
+        // when
+        scheduler.syncDaily(LocalDate.of(2026, 9, 26), new MutableClock(Instant.parse("2026-09-25T19:00:00Z"), ZoneOffset.UTC));
+
+        // then
+        assertThat(output.getOut().lines().filter(line -> line.contains("KOPIS 일일 동기화")))
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains(level).contains("상태: " + status));
+    }
+
+    private static KopisSyncResult result(Status status) {
+        Abort abort = status == Status.ABORTED ? new Abort(Phase.FULL_LIST, null, null, null, "테스트 중단") : null;
+        return new KopisSyncResult(status, 0, 0, 0, status == Status.PARTIAL ? 1 : 0, new ListedCounts(0, 0, 0, 0, true),
+                new SliceCounts(0, 0, 0, 0), List.of(), null, abort);
     }
 }

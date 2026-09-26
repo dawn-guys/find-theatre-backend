@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Chunk;
+import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.PageLimit;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Phase;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.RecheckCounts;
@@ -42,6 +43,8 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -59,7 +62,7 @@ import org.springframework.web.client.RestClientException;
  * KOPIS 목록·상세 응답과 DB를 메모리 가짜로 두고 동기화 흐름을 검증한다.
  * 목록은 (변경분/전체, 구간 시작일)별 페이지 목록으로, DB는 저장된 공연 ID 집합으로 흉내 낸다.
  */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 @MockitoSettings(strictness = Strictness.LENIENT)
 class KopisPerformanceSyncServiceTest {
 
@@ -286,6 +289,7 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.updated()).isZero();
         assertThat(result.skipped()).isEqualTo(2);
         assertThat(result.slice()).isEqualTo(new SliceCounts(0, 0, 0, 0));
+        assertThat(result.listed()).isEqualTo(new ListedCounts(3, 3, 0, 0, true));
         assertThat(result.status()).isEqualTo(Status.SUCCESS);
     }
 
@@ -393,6 +397,7 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.status()).isEqualTo(Status.PARTIAL);
         assertThat(result.pageLimits()).containsExactly(new PageLimit(Phase.FULL_LIST, ONLY_CHUNK, 50));
         assertThat(result.skipped()).isEqualTo(50); // 51페이지는 처리하지 않는다.
+        assertThat(result.listed().complete()).isFalse();
         verify(kopisClient, never()).fetchPerformances(eq(START), eq(END), eq(52), anyInt(), any());
     }
 
@@ -408,6 +413,7 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.status()).isEqualTo(Status.PARTIAL);
         assertThat(result.pageLimits()).containsExactly(new PageLimit(Phase.CHANGED, ONLY_CHUNK, 50));
         assertThat(result.updated()).isEqualTo(50); // 51페이지는 처리하지 않는다.
+        assertThat(result.listed().complete()).isTrue(); // 전체 목록은 끝까지 봤다.
         verify(kopisClient, never()).fetchPerformances(eq(START), eq(END), eq(52), anyInt(), notNull());
     }
 
@@ -445,6 +451,7 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.abort().chunk()).isEqualTo(ONLY_CHUNK);
         assertThat(result.abort().page()).isEqualTo(1);
         assertThat(result.abort().reason()).contains("Connection refused");
+        assertThat(result.listed()).isEqualTo(new ListedCounts(1, 0, 0, 1, false));
         verify(kopisClient, never()).fetchPerformanceDetail(anyString());
         verify(performanceRepository, never()).existsByKopisId(second);
     }
@@ -533,7 +540,53 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.status()).isEqualTo(Status.PARTIAL);
         assertThat(result.failed()).isEqualTo(1);
         assertThat(result.inserted()).isEqualTo(2);
+        assertThat(result.listed()).isEqualTo(new ListedCounts(3, 2, 1, 0, true));
         verify(kopisClient).fetchPerformanceDetail(third);
+    }
+
+    @Test
+    void 변경분_갱신에서_저장에_실패해도_원래_DB에_있던_공연은_목록_기준_DB에_있음으로_센다() {
+        // given: 기존 공연과 새 공연이 변경분 목록에서 모두 실패하고, 전체 목록에도 나온다.
+        String existing = id("EXISTING", false);
+        String newOne = id("NEW", false);
+        db.add(existing);
+        changedListing(START, List.of(existing, newOne));
+        fullListing(START, List.of(existing, newOne));
+        doThrow(new DataIntegrityViolationException("value too long"))
+                .when(kopisPerformanceWriter).upsert(any(), any());
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then: 상세 조회는 각 1회만, 목록 기준으로 새 공연만 DB에 없다.
+        verify(kopisClient, times(1)).fetchPerformanceDetail(existing);
+        verify(kopisClient, times(1)).fetchPerformanceDetail(newOne);
+        assertThat(result.failed()).isEqualTo(2);
+        assertThat(result.listed()).isEqualTo(new ListedCounts(2, 1, 1, 0, true));
+    }
+
+    @Test
+    void 종료_요약은_결과_상태에_따라_로그_레벨이_다르다(CapturedOutput output) {
+        // given: 성공 1회, 저장 실패로 PARTIAL 1회, KOPIS 실패로 ABORTED 1회
+        String ok = id("OK", false);
+        fullListing(START, List.of(ok));
+        syncService.sync(daily());
+
+        String broken = id("BROKEN", false);
+        fullListing(START, List.of(broken));
+        doThrow(new DataIntegrityViolationException("value too long"))
+                .when(kopisPerformanceWriter).upsert(argThat(detail -> detail.getMt20id().equals(broken)), any());
+        syncService.sync(daily());
+
+        failingPages.add("full:" + START + ":1");
+        syncService.sync(daily());
+
+        // then
+        List<String> summaries = output.getOut().lines().filter(line -> line.contains("KOPIS 공연 동기화 종료")).toList();
+        assertThat(summaries).hasSize(3);
+        assertThat(summaries.get(0)).contains("INFO").contains("상태: SUCCESS");
+        assertThat(summaries.get(1)).contains("WARN").contains("상태: PARTIAL");
+        assertThat(summaries.get(2)).contains("ERROR").contains("상태: ABORTED");
     }
 
     @Test
@@ -575,6 +628,7 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.updated()).isEqualTo(2);
         assertThat(result.skipped()).isEqualTo(1);
         assertThat(result.failed()).isZero();
+        assertThat(result.listed()).isEqualTo(new ListedCounts(4, 4, 0, 0, true));
     }
 
     @Test
@@ -760,6 +814,41 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.status()).isEqualTo(Status.ABORTED);
         assertThat(result.abort().phase()).isEqualTo(Phase.RECHECK);
         assertThat(result.abort().kopisId()).isNull();
+    }
+
+    @Test
+    void 새_공연의_상세_조회_중_중단되면_그_공연은_DB에_있음이_아니라_미확인으로_센다() {
+        // given: 기존 공연 하나 다음에 새 공연이 나오고, 새 공연 상세 조회 중 차단이 풀리지 않는다.
+        String existing = id("EXISTING", false);
+        String newOne = id("NEW", false);
+        db.add(existing);
+        fullListing(START, List.of(existing, newOne));
+        when(kopisClient.fetchPerformanceDetail(newOne))
+                .thenThrow(new KopisSyncAbortedException("실행 시간 한도(110분)가 지나 새 KOPIS 호출을 시작하지 않습니다.", null));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.listed()).isEqualTo(new ListedCounts(2, 1, 0, 1, false));
+        assertThat(db).doesNotContain(newOne);
+    }
+
+    @Test
+    void 조각_재검증_중_중단돼도_존재를_확인한_기존_공연은_DB에_있음으로_센다() {
+        // given
+        String sliced = id("SLICE", true);
+        db.add(sliced);
+        fullListing(START, List.of(sliced));
+        when(kopisClient.fetchPerformanceDetail(sliced)).thenThrow(new RestClientException("Request Blocked"));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.listed()).isEqualTo(new ListedCounts(1, 1, 0, 0, false));
     }
 
     private static KopisSyncRequest daily() {
