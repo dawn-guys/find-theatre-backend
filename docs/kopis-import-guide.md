@@ -40,7 +40,7 @@ KOPIS Open API에서 공연 데이터를 가져와 DB(`performances`, `theatres`
 
 `KopisSyncScheduler`가 서버에서 매일 새벽 실행합니다. **`dev`·`prod` 프로필에서만** 등록되므로 로컬에서 `local` 프로필로 앱을 띄울 때는 실행되지 않습니다.
 
-**서버 준비:** 서버에 KOPIS 키(`kopis.api-key`, 환경변수로는 `KOPIS_API_KEY`)가 설정돼 있어야 합니다. `application.yml`은 이 값을 환경변수 `KOPIS_API_KEY`에서 읽고, 없으면 빈 값으로 둡니다([환경변수와 프로필](docker/configuration.md)). 키가 없거나 잘못되면 첫 호출에서 `ABORTED`로 멈추고, 사유에 `returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR`가 남습니다(아래 문제 해결 참고).
+**서버 준비:** 서버에 KOPIS 키(`kopis.api-key`, 환경변수로는 `KOPIS_API_KEY`)가 설정돼 있어야 합니다. `application.yml`은 이 값을 환경변수 `KOPIS_API_KEY`에서 읽고, 없으면 빈 값으로 둡니다([환경변수와 프로필](docker/configuration.md)). dev·prod 서버는 **시작할 때 키를 확인**합니다(`KopisApiKeyCheck`, KOPIS 1회 호출). 키가 없거나 KOPIS가 키 오류를 돌려주면 앱이 시작되지 않으므로 배포 시점에 바로 드러납니다. KOPIS 장애(네트워크 오류·시간 초과·차단)로 확인하지 못하면 경고만 남기고 앱은 뜹니다. 확인은 `Started FindTheatreApplication` 줄 **다음에** 실행되므로, 시작 성공 여부는 그 뒤의 `KOPIS 키 확인 완료` 줄(또는 `Application run failed`)로 판단합니다. 이때 키가 잘못됐다면 첫 새벽 실행이 첫 호출에서 `ABORTED`로 멈추고, 사유에 `returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR`가 남습니다(아래 문제 해결 참고).
 
 ### 언제, 어떤 범위를
 
@@ -119,6 +119,7 @@ KOPIS_SYNC_CRON='0 30 14 * * *' ./gradlew bootRun --args='--spring.profiles.acti
 ```
 
 - `KOPIS_SYNC_CRON`으로 실행 시각을 가까운 시각(예: 14:30)으로 덮어씁니다. `--args`는 공백으로 인자를 나누므로 cron은 환경변수로 넘깁니다.
+- `dev` 프로필이라 시작할 때 키 확인이 실행됩니다. `.env`의 `KOPIS_API_KEY`가 비어 있으면 앱이 뜨지 않습니다.
 - DB는 `.env`의 개발 DB에 붙습니다. 지워도 되는 DB가 아니라면 `.env`의 `DB_*` 값을 잠시 바꿔 다른 DB를 가리키게 하세요.
 - 서버와 같게 스키마를 검증만 하려면 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`를 함께 넘기세요(로컬 설정은 `update`).
 
@@ -147,6 +148,9 @@ KOPIS_SYNC_CRON='0 30 14 * * *' ./gradlew bootRun --args='--spring.profiles.acti
 | `실행 시간 한도(110분)가 지나 새 KOPIS 호출을 시작하지 않습니다` (서버) | 첫 채우기 중이라면 정상입니다. 평소에도 반복되면 차단이 잦아졌는지(재시도 로그 수) 확인하세요. |
 | `경고: PFxxxxxx 적재 중 오류로 건너뜁니다` | 그 공연 한 건의 데이터 문제입니다(예: 컬럼 길이 초과). 나머지는 계속 처리됩니다. 같은 공연이 매일 나오면 코드·스키마 수정이 필요합니다. |
 | `경고: ... 구간이 페이지 상한(50)에 도달해 중단했습니다` | 한 구간의 목록이 5,000건을 넘었거나 KOPIS 응답이 비정상입니다. 이 구간은 끝까지 보지 못했으므로 범위 밖 재검증도 건너뜁니다. |
+| `KOPIS 키가 없습니다. dev·prod 서버는 ... KOPIS_API_KEY가 필요합니다`로 앱이 시작되지 않음 (서버) | 서버 환경 파일에 `KOPIS_API_KEY`가 없거나 비어 있습니다. 값을 넣고 다시 시작하세요. |
+| `KOPIS 키 확인 실패. KOPIS_API_KEY를 확인하세요: ... returncode=02 ...`로 앱이 시작되지 않음 (서버) | 키가 잘못됐습니다. 팀에서 관리하는 키 값과 비교하세요. |
+| `경고: KOPIS 호출 실패로 키를 확인하지 못했습니다` (서버 시작 시) | KOPIS 장애로 확인만 건너뛴 것이고 앱은 정상으로 떴습니다. 키가 맞는지는 첫 새벽 실행 결과로 확인하세요. |
 | `KOPIS 오류 응답(...) - returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR` | KOPIS 키가 없거나 잘못됐습니다. `kopis.api-key`(`KOPIS_API_KEY`) 설정을 확인하세요. KOPIS는 오류도 HTTP 200으로 돌려주는데, 결과 코드를 확인해 재시도 없이 첫 호출에서 멈춥니다. 다른 `returncode`도 같은 방식으로 멈추며, 코드와 메시지가 사유에 남습니다. |
 | `오류로 적재를 중단합니다` | DB 접속 불가 등 공연 한 건의 문제가 아닌 오류입니다. 로그의 예외를 확인하세요. |
 | `relation "performances" does not exist` 등 스키마 관련 오류 (로컬) | `local` 프로필이 켜져 있는지 확인하세요(`--spring.profiles.active=local,kopis-import`). local 프로필에서만 `ddl-auto: update`가 적용됩니다. |

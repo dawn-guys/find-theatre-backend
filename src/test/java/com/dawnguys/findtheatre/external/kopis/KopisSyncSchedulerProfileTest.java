@@ -22,9 +22,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * 스케줄러가 dev·prod 프로필에서만 등록되는지 실제 앱 컨텍스트로 확인한다.
- * dev 컨텍스트는 실제로 예약 작업이 등록되므로, 테스트 중 예약 시각(06:00)이 되더라도 KOPIS를 호출하지 않도록
- * 동기화 서비스를 mock으로 바꾼다.
+ * 스케줄러와 시작 시 키 확인이 dev·prod 프로필에서만 등록되는지 실제 앱 컨텍스트로 확인한다.
+ * dev 컨텍스트는 실제로 예약 작업이 등록되고 시작할 때 키 확인이 실행되므로, KOPIS를 호출하지 않도록
+ * 동기화 서비스와 KOPIS 클라이언트를 mock으로 바꾼다. 키 확인은 빈 키면 시작을 실패시키므로 테스트용 키를 둔다.
  */
 class KopisSyncSchedulerProfileTest {
 
@@ -44,15 +44,26 @@ class KopisSyncSchedulerProfileTest {
             assertThat(context.getBeansOfType(KopisSyncScheduler.class)).isEmpty();
             assertThat(scheduledTaskHolder.getScheduledTasks()).isEmpty();
         }
+
+        @Test
+        void 시작_시_키_확인_빈이_없다() {
+            assertThat(context.getBeansOfType(KopisApiKeyCheck.class)).isEmpty();
+        }
     }
 
     @Nested
-    @SpringBootTest
+    @SpringBootTest(properties = "kopis.api-key=test-key")
     @ActiveProfiles({"local", "test", "dev"})
     class dev_프로필 {
 
         @MockitoBean
         private KopisPerformanceSyncService kopisPerformanceSyncService;
+
+        @MockitoBean
+        private KopisClient kopisClient;
+
+        @Autowired
+        private KopisApiKeyCheck kopisApiKeyCheck;
 
         @Autowired
         private ScheduledTaskHolder scheduledTaskHolder;
@@ -81,6 +92,13 @@ class KopisSyncSchedulerProfileTest {
         void 예약된_스케줄러는_실제_동기화_서비스가_아닌_mock을_쓴다() {
             // 작업을 실행하지 않고 주입된 의존성만 확인한다(mock 연결이 잘못됐을 때 테스트가 KOPIS를 호출하지 않도록).
             Object injected = ReflectionTestUtils.getField(scheduler, "kopisPerformanceSyncService");
+
+            assertThat(Mockito.mockingDetails(injected).isMock()).isTrue();
+        }
+
+        @Test
+        void 시작_시_키_확인_빈이_있고_실제_KOPIS_클라이언트가_아닌_mock을_쓴다() {
+            Object injected = ReflectionTestUtils.getField(kopisApiKeyCheck, "kopisClient");
 
             assertThat(Mockito.mockingDetails(injected).isMock()).isTrue();
         }
