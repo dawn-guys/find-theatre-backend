@@ -51,6 +51,20 @@ class KopisApiThrottleTest {
     }
 
     @Test
+    void KOPIS_오류_응답은_재시도하지_않고_바로_전달한다() {
+        // given: 키 오류는 재시도해도 같은 결과다.
+        int[] attempts = {0};
+
+        // when & then
+        assertThatThrownBy(() -> throttle.call(() -> {
+            attempts[0]++;
+            throw new KopisApiErrorException("공연목록", "02", "SERVICE KEY IS NOT REGISTERED ERROR");
+        }))
+                .isInstanceOf(KopisApiErrorException.class);
+        assertThat(attempts[0]).isEqualTo(1);
+    }
+
+    @Test
     void 실행_시간_한도가_지났으면_호출을_시작하지_않고_중단_예외가_난다() {
         // given
         MutableClock clock = new MutableClock(Instant.parse("2026-09-27T19:00:00Z"), ZoneOffset.UTC);

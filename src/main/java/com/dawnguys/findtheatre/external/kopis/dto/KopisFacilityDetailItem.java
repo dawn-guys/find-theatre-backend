@@ -6,7 +6,7 @@ import lombok.Getter;
 
 @Getter
 @JsonIgnoreProperties(ignoreUnknown = true)
-public class KopisFacilityDetailItem {
+public class KopisFacilityDetailItem extends KopisResultItem {
 
     @JacksonXmlProperty(localName = "mt10id")
     private String mt10id;

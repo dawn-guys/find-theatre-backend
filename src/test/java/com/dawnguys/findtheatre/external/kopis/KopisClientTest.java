@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.external.kopis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
@@ -23,6 +24,13 @@ class KopisClientTest {
     private static final String BASE_URL = "http://kopis.test/openApi/restful";
     private static final String LIST_RESPONSE =
             "<dbs><db><mt20id>PF000001</mt20id><prfnm>테스트 공연</prfnm></db></dbs>";
+    // 2026-09-27 실제 KOPIS 응답(HTTP 200)
+    private static final String KEY_ERROR_RESPONSE = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            + "<dbs><db><returncode>02</returncode><errmsg>SERVICE KEY IS NOT REGISTERED ERROR</errmsg>"
+            + "<responsetime>2026-09-27 00:15:16</responsetime></db></dbs>";
+    private static final String NO_DATA_RESPONSE = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            + "<dbs><db><returncode>04</returncode><errmsg>NODATA ERROR</errmsg>"
+            + "<responsetime>2026-09-27 00:35:38</responsetime></db></dbs>";
 
     private MockRestServiceServer server;
     private KopisClient kopisClient;
@@ -77,5 +85,48 @@ class KopisClientTest {
         // then
         server.verify();
         assertThat(items).hasSize(1);
+    }
+
+    @Test
+    void 키_오류_응답이면_목록_상세_공연시설_조회_모두_KOPIS_오류_예외가_난다() {
+        // given
+        respondToAll(KEY_ERROR_RESPONSE);
+
+        // when & then
+        assertThatThrownBy(() -> kopisClient.fetchPerformances(
+                LocalDate.of(2026, 9, 27), LocalDate.of(2026, 9, 30), 1, 100, null))
+                .isInstanceOf(KopisApiErrorException.class)
+                .hasMessageContaining("공연목록")
+                .hasMessageContaining("returncode=02")
+                .hasMessageContaining("SERVICE KEY IS NOT REGISTERED ERROR");
+        assertThatThrownBy(() -> kopisClient.fetchPerformanceDetail("PF1"))
+                .isInstanceOf(KopisApiErrorException.class).hasMessageContaining("공연상세 PF1");
+        assertThatThrownBy(() -> kopisClient.fetchFacilityDetail("FC1"))
+                .isInstanceOf(KopisApiErrorException.class).hasMessageContaining("공연시설상세 FC1");
+        assertThatThrownBy(() -> kopisClient.searchFacilitiesByName("극장"))
+                .isInstanceOf(KopisApiErrorException.class).hasMessageContaining("공연시설목록");
+        server.verify();
+    }
+
+    @Test
+    void 데이터_없음_응답이면_상세는_null이고_목록은_비어_있다() {
+        // given
+        respondToAll(NO_DATA_RESPONSE);
+
+        // when & then
+        assertThat(kopisClient.fetchPerformances(LocalDate.of(2026, 9, 27), LocalDate.of(2026, 9, 30), 1, 100, null))
+                .isEmpty();
+        assertThat(kopisClient.fetchPerformanceDetail("PF999999999")).isNull();
+        assertThat(kopisClient.fetchFacilityDetail("FC999999")).isNull();
+        assertThat(kopisClient.searchFacilitiesByName("없는 극장")).isEmpty();
+        server.verify();
+    }
+
+    /** 목록·상세·공연시설상세·공연시설목록 순서로 같은 본문을 응답한다. */
+    private void respondToAll(String body) {
+        for (String path : List.of("/pblprfr?", "/pblprfr/", "/prfplc/", "/prfplc?")) {
+            server.expect(requestTo(startsWith(BASE_URL + path)))
+                    .andRespond(withSuccess(body, MediaType.APPLICATION_XML));
+        }
     }
 }

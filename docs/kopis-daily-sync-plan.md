@@ -369,6 +369,51 @@
 - [x] dev 프로필 컨텍스트 테스트가 실제 KOPIS를 호출하지 않는다. 동기화 서비스를 mock으로 바꿨고, 스케줄러에 mock이 주입됐는지 작업을 실행하지 않고 확인한다(리뷰 반영, 5단계 테스트 보완).
 - [x] `./gradlew build` 통과.
 
+## 7단계(PR 전 보완). KOPIS 오류 응답 처리
+
+**배경:** 6단계 문서 점검에서 확인했다(2026-09-27, 실제 호출 1회씩).
+
+- KOPIS는 오류일 때도 HTTP 200에 `<dbs><db><returncode>코드</returncode><errmsg>메시지</errmsg></db></dbs>`를 돌려준다. 정상 응답에는 `returncode`가 없다.
+  - 키가 없거나 잘못됨: `02 SERVICE KEY IS NOT REGISTERED ERROR`
+  - 없는 공연 ID의 상세: `04 NODATA ERROR`
+- 지금 코드는 이 본문을 "공연 ID가 빈 항목 1건"으로 읽는다.
+  - 키 오류면 목록마다 상한(51페이지)까지 헛호출하고, 결과는 원인이 드러나지 않는 `PARTIAL`(페이지 상한 + 실패 1건)로 남는다.
+  - 상세가 `04`면 `null`이 아니어서 4단계의 "KOPIS에 없음" 경로가 실제로는 동작하지 않는다. KOPIS에서 삭제된 공연이 매일 저장 실패로 세져 `PARTIAL`을 만든다.
+
+**목표:** 오류 응답을 오류로 인식한다. "데이터 없음"은 없음으로, 그 밖의 오류는 재시도 없이 실행을 멈추고 원인을 결과에 남긴다.
+
+**변경 파일:** `external/kopis/dto/KopisResultItem.java`(신규, `returncode`·`errmsg`를 가진 응답 항목의 공통 부모), 응답 항목 DTO 4개, `external/kopis/KopisClient.java`, `external/kopis/KopisApiErrorException.java`(신규), 테스트, `docs/kopis-import-guide.md`
+
+**할 일**
+
+1. 응답 항목 DTO 4개(공연 목록·상세, 공연시설 목록·상세)가 `returncode`·`errmsg`를 읽게 한다.
+2. `KopisClient`에서 결과 코드를 확인한다.
+   - `04`(NODATA): 목록은 빈 목록, 상세는 `null`로 돌려준다.
+   - 그 밖의 코드: `KopisApiErrorException`을 던진다. 재시도해도 결과가 같으므로 스로틀의 재시도 대상(`RestClientException`)이 아니다. 동기화에서는 공연 1건의 오류가 아니라 실행 중단(`ABORTED`)으로 처리하고, 사유에 코드와 메시지를 남긴다.
+3. 테스트: 클라이언트 단위(`MockRestServiceServer`), 동기화 흐름(키 오류, 범위 밖 재검증의 `04`).
+4. 가이드의 문제 해결에 키 오류와 "KOPIS에 없음"을 반영한다.
+5. 잘못된 키로 로컬 적재를 실행해, 첫 호출에서 멈추고 사유가 로그에 남는지 확인한다. KOPIS 호출은 1회이고, 우리 키의 호출량에는 영향이 없다.
+
+**진행 상황:** 완료. `./gradlew build`는 Docker·Homebrew 테스트 DB에서 모두 통과했다(68개 테스트). 뮤테이션으로도 확인했다: 결과 코드 확인 제거, NODATA를 없음으로 바꾸지 않음, 오류 예외를 일반 예외로 바꿈(공연 1건 실패로 처리됨) — 세 경우 모두 해당 테스트가 실패했다.
+
+**구현 메모**
+
+- `KopisResultItem`(응답 항목의 공통 부모)이 `returncode`·`errmsg`를 읽는다. `00`은 성공으로 본다.
+- `KopisApiErrorException`은 `KopisSyncAbortedException`을 상속한다. 그래서 스로틀은 재시도하지 않고(재시도 대상은 `RestClientException`뿐), 동기화는 공연별 `catch`에서 삼키지 않고 실행을 멈춘다.
+- 로컬 적재(`kopis-import`)도 같은 클라이언트를 쓰므로 같은 방식으로 멈춘다.
+
+**확인 체크리스트**
+
+- [x] 키 오류(`02`) 응답이면 목록·상세·공연시설 조회 모두 `KopisApiErrorException`이 나고, 스로틀이 재시도하지 않는다(테스트, 실제 KOPIS 응답 본문 사용).
+- [x] 동기화가 키 오류로 `ABORTED`로 끝나고, 사유에 코드와 메시지가 남으며, 첫 호출 뒤 더 호출하지 않는다(테스트). 공연 처리 중에 오류가 나도 공연 1건 실패가 아니라 실행 중단이다.
+- [x] `04`(NODATA)이면 상세는 `null`, 목록은 빈 목록이다(테스트, 실제 KOPIS 응답 본문 사용).
+- [x] 범위 밖 재검증에서 KOPIS에 없는 공연(`04`)은 "KOPIS에 없음"으로 세고 실패로 세지 않는다. 클라이언트가 `04`를 `null`로 바꾸는 것(클라이언트 테스트)과 `null`을 "KOPIS에 없음"으로 세는 것(4단계 테스트)으로 나눠 확인했다.
+- [x] 극장 생성 중 공연시설 상세가 `04`면 기존대로 이름만 저장하고, 시설 검색이 `04`면 빈 목록이라 시도·구군을 비운다(`KopisTheatreSyncServiceTest` 신규).
+- [x] 정상 응답의 동작은 그대로다(기존 테스트 통과).
+- [x] 잘못된 키로 실제 실행하면 첫 호출에서 `ABORTED`로 멈추고 사유가 로그에 남는다. 로컬 적재를 `KOPIS_API_KEY=invalid-key-check`로 Docker DB에 대고 실행했다. KOPIS 호출 1회, 재시도 없음, ERROR 로그에 `returncode=02, errmsg=SERVICE KEY IS NOT REGISTERED ERROR`, DB 변화 없음(공연 5,136건 그대로).
+- [x] 가이드에 반영됐다(서버 준비, 문제 해결, "KOPIS에 없음"의 뜻).
+- [x] `./gradlew build` 통과.
+
 ---
 
 ## 후속 과제 (5단계 실제 실행에서 발견)

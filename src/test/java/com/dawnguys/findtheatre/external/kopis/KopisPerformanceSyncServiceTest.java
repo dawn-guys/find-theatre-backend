@@ -851,6 +851,44 @@ class KopisPerformanceSyncServiceTest {
         assertThat(result.listed()).isEqualTo(new ListedCounts(1, 1, 0, 0, false));
     }
 
+    @Test
+    void KOPIS_키_오류면_첫_호출_뒤_더_호출하지_않고_ABORTED이며_사유에_코드와_메시지가_남는다() {
+        // given: 첫 목록 조회부터 키 오류
+        doThrow(new KopisApiErrorException("공연목록", "02", "SERVICE KEY IS NOT REGISTERED ERROR"))
+                .when(kopisClient).fetchPerformances(any(), any(), anyInt(), anyInt(), any());
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.abort().phase()).isEqualTo(Phase.CHANGED);
+        assertThat(result.abort().reason()).contains("returncode=02").contains("SERVICE KEY IS NOT REGISTERED ERROR");
+        assertThat(result.pageLimits()).isEmpty();
+        assertThat(result.failed()).isZero();
+        verify(kopisClient, times(1)).fetchPerformances(any(), any(), anyInt(), anyInt(), any());
+        verify(kopisClient, never()).fetchPerformanceDetail(anyString());
+    }
+
+    @Test
+    void 공연_처리_중_KOPIS_오류_응답이면_공연_1건_실패가_아니라_실행_중단이다() {
+        // given: 목록은 정상이고, 상세 조회에서 키 오류(예: 실행 도중 키가 만료)
+        String first = id("FIRST", false);
+        String second = id("SECOND", false);
+        fullListing(START, List.of(first, second));
+        when(kopisClient.fetchPerformanceDetail(first))
+                .thenThrow(new KopisApiErrorException("공연상세 " + first, "02", "SERVICE KEY IS NOT REGISTERED ERROR"));
+
+        // when
+        KopisSyncResult result = syncService.sync(daily());
+
+        // then
+        assertThat(result.status()).isEqualTo(Status.ABORTED);
+        assertThat(result.failed()).isZero();
+        assertThat(result.abort().kopisId()).isEqualTo(first);
+        verify(kopisClient, never()).fetchPerformanceDetail(second);
+    }
+
     private static KopisSyncRequest daily() {
         return daily(START, END);
     }
