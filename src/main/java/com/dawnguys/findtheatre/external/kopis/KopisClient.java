@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClient;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 @RequiredArgsConstructor
@@ -28,9 +29,11 @@ public class KopisClient {
     /**
      * 공연목록을 조회합니다.
      * KOPIS 제약: stdate~eddate 범위는 최대 31일, rows는 최대 100건.
+     *
+     * @param afterDate null이 아니면 이 날짜 이후 등록·수정된 공연만 조회합니다(KOPIS afterdate).
      */
     public List<KopisPerformanceItem> fetchPerformances(
-            LocalDate startDate, LocalDate endDate, int page, int rows
+            LocalDate startDate, LocalDate endDate, int page, int rows, LocalDate afterDate
     ) {
         KopisPerformanceListResponse response = kopisRestClient.get()
                 .uri(uriBuilder -> uriBuilder
@@ -40,6 +43,8 @@ public class KopisClient {
                         .queryParam("eddate", endDate.format(KOPIS_DATE))
                         .queryParam("cpage", page)
                         .queryParam("rows", rows)
+                        .queryParamIfPresent("afterdate",
+                                Optional.ofNullable(afterDate).map(date -> date.format(KOPIS_DATE)))
                         .build())
                 .retrieve()
                 .body(KopisPerformanceListResponse.class);

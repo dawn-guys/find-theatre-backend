@@ -54,9 +54,9 @@ public class KopisPerformanceSyncService {
                             } else {
                                 failedCount++;
                             }
-                        } catch (RestClientException e) {
-                            // KOPIS 호출 자체가 실패한 것(차단/네트워크 오류 등)이라 이후 호출도 계속
-                            // 실패할 가능성이 높다. 계속 두드리면 차단만 악화시키므로 즉시 중단한다.
+                        } catch (RestClientException | KopisSyncAbortedException e) {
+                            // KOPIS 호출 자체가 실패했거나(차단/네트워크 오류 등) 실행을 멈추라는 신호(인터럽트)라서
+                            // 공연 1건의 문제가 아니다. 다음 공연으로 넘어가지 않고 즉시 중단한다.
                             throw e;
                         } catch (Exception e) {
                             // 이 공연 한 건의 데이터 형식 문제(예: 예상 밖 날짜 포맷)일 뿐이므로
@@ -74,6 +74,8 @@ public class KopisPerformanceSyncService {
             }
         } catch (RestClientException e) {
             System.out.printf("KOPIS 호출 실패로 적재를 중단합니다 - %s%n", e.getMessage());
+        } catch (KopisSyncAbortedException e) {
+            System.out.printf("KOPIS 적재가 중단됐습니다 - %s%n", e.getMessage());
         }
 
         System.out.printf("KOPIS 공연 적재 종료 - 신규: %d건, 스킵(이미 존재): %d건, 실패: %d건%n",
@@ -99,7 +101,7 @@ public class KopisPerformanceSyncService {
     }
 
     private List<KopisPerformanceItem> fetchPage(LocalDate chunkStart, LocalDate chunkEnd, int page) {
-        return kopisApiThrottle.call(() -> kopisClient.fetchPerformances(chunkStart, chunkEnd, page, PAGE_SIZE));
+        return kopisApiThrottle.call(() -> kopisClient.fetchPerformances(chunkStart, chunkEnd, page, PAGE_SIZE, null));
     }
 
     private static LocalDate minDate(LocalDate a, LocalDate b) {

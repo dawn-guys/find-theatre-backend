@@ -62,7 +62,7 @@ public class KopisApiThrottle {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("KOPIS 호출 대기 중 인터럽트가 발생했습니다.", e);
+            throw new KopisSyncAbortedException("KOPIS 호출 대기 중 인터럽트가 발생했습니다.", e);
         }
     }
 }

@@ -88,16 +88,16 @@
 3. 중단 신호용 예외를 만들고, `KopisApiThrottle`의 인터럽트 처리를 이 예외로 바꾼다. 동기화 루프에서 공연별 `catch`가 이 예외를 삼키지 않고 다시 던지게 한다.
 4. 테스트: `MockRestServiceServer`로 요청 URL 검증, 인터럽트 시 중단 예외 전파 검증.
 
-**진행 상황:** 미착수
+**진행 상황:** 완료. `./gradlew build`만 기존 설정 문제로 보류하고 2단계에서 해결한다(아래 참고).
 
 **확인 체크리스트**
 
-- [ ] `afterDate`를 넘기면 요청 URL에 `afterdate=yyyyMMdd`가 붙고, `null`이면 없다(테스트).
-- [ ] 기존 파라미터(`service`, `stdate`, `eddate`, `cpage`, `rows`)가 그대로다(테스트).
-- [ ] `kopisRestClient`에 연결·응답 타임아웃이 설정돼 있다(코드 확인).
-- [ ] 스로틀 대기 중 인터럽트가 오면 중단 예외가 나고 인터럽트 플래그가 유지된다(테스트).
-- [ ] 동기화 루프가 중단 예외를 공연 1건의 오류로 처리하지 않고 실행을 멈춘다(테스트).
-- [ ] `./gradlew build` 통과.
+- [x] `afterDate`를 넘기면 요청 URL에 `afterdate=yyyyMMdd`가 붙고, `null`이면 없다(테스트).
+- [x] 기존 파라미터(`service`, `stdate`, `eddate`, `cpage`, `rows`)가 그대로다(테스트).
+- [x] `kopisRestClient`에 연결·응답 타임아웃이 설정돼 있다(코드 확인).
+- [x] 스로틀 대기 중 인터럽트가 오면 중단 예외가 나고 인터럽트 플래그가 유지된다(테스트).
+- [x] 동기화 루프가 중단 예외를 공연 1건의 오류로 처리하지 않고 실행을 멈춘다(테스트). 공연별 `catch`를 수정 전으로 되돌리면 이 테스트가 실패하는 것도 확인했다.
+- [ ] `./gradlew build` 통과. → **보류.** KOPIS 관련 테스트를 포함해 나머지 테스트는 모두 통과하고, `contextLoads`만 실패한다. 원인은 이번 변경이 아니라 소셜 로그인 핸들러(`OAuth2LoginSuccessHandler`, `OAuth2LoginFailureHandler`)가 요구하는 `app.oauth2.redirect-uri`가 커밋된 설정과 로컬 설정 어디에도 없는 것이다. 2단계에서 `contextLoads`를 테스트 프로필로 옮기면서 `application-test.yml`에 테스트용 값을 넣어 해결한다.
 
 ## 2단계. 기존 공연을 update할 수 있게 만들기
 
@@ -123,6 +123,7 @@
      - URL: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}`. 호스트·포트는 개발 DB와 같은 PostgreSQL을 가리키므로, 포트를 바꿔 쓰거나 다른 호스트의 PostgreSQL을 쓰는 환경도 같은 값을 주면 되고 DB 이름만 달라진다.
      - 계정: `${TEST_DB_USERNAME:findtheatre_test}` / `${TEST_DB_PASSWORD:findtheatre_test}`. 로컬 전용 테스트 계정이라 기본 비밀번호를 둔다(서버에는 만들지 않는다).
      - `ddl-auto`는 `create-drop`. 테스트 DB에는 지켜야 할 데이터가 없다.
+     - 앱 전체를 띄우는 데 필요한데 커밋된 설정에 없는 값(지금은 `app.oauth2.redirect-uri`)은 테스트용 값을 둔다. 개인 `application-local.yml`에 무엇이 있든 `./gradlew build`가 같은 결과를 내게 하기 위함이다(1단계에서 보류한 항목).
    - 적용 방법(둘 다 한다):
      - `build.gradle`의 `test` 태스크에 `spring.profiles.active=local,test`를 시스템 속성으로 준다. `./gradlew build`로 도는 모든 테스트에 적용되고, 앞으로 추가될 테스트가 프로필 지정을 빠뜨려도 막아준다.
      - DB 연동 테스트 클래스(`FindTheatreApplicationTests`, writer 테스트)에 `@ActiveProfiles({"local", "test"})`를 붙인다. IDE가 Gradle 없이 테스트를 돌릴 때를 위한 것이다. (`chore/docker-local-env`가 같은 줄에 `@ActiveProfiles("local")`을 넣어 머지 시 작은 충돌이 난다 → `{"local", "test"}`로 해결.)
@@ -165,6 +166,7 @@
 - [ ] 테스트 DB가 비어 있는 상태(테이블 없음)에서도 `./gradlew build`가 통과한다.
 - [ ] `FindTheatreApplicationTests`와 writer 테스트에 `@ActiveProfiles({"local", "test"})`가 있고, `build.gradle`의 `test` 태스크에 테스트 프로필 속성이 있다.
 - [ ] `Performance`에 범용 setter가 추가되지 않았다.
+- [ ] `application-local.yml`에 `app.oauth2.redirect-uri`가 없어도 `contextLoads`가 통과한다(1단계에서 보류한 항목).
 - [ ] `./gradlew build` 통과.
 
 ## 3단계. 동기화 흐름 (변경분 갱신 + 전체 목록 처리 + 결과 상태)
