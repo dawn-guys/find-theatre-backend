@@ -25,7 +25,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 		String token = resolveToken(request);
 
-		if (token != null && jwtTokenProvider.validateToken(token)) {
+		// 서명/만료가 유효해도 refresh token이면 여기서 인증 처리하지 않는다.
+		// refresh token은 /api/auth/refresh 전용이고, 그게 아니면 만료(30분)보다
+		// 훨씬 긴 14일짜리 토큰이 access token 대신 계속 쓰일 수 있게 된다.
+		if (token != null && jwtTokenProvider.validateToken(token) && jwtTokenProvider.isAccessToken(token)) {
 			Long userId = jwtTokenProvider.getUserId(token);
 			Date issuedAt = jwtTokenProvider.getIssuedAt(token);
 

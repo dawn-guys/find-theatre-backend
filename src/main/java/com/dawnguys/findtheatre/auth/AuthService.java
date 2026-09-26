@@ -28,7 +28,11 @@ public class AuthService {
     private static final Duration OAUTH_CODE_EXPIRATION = Duration.ofSeconds(60);
     private static final String LOGIN_ATTEMPT_PREFIX = "login-attempt:";
     private static final String LOGIN_LOCK_PREFIX = "login-lock:";
-    private static final int MAX_LOGIN_ATTEMPTS = 5;
+    // "이메일+IP" 조합 기준 잠금. 같은 IP에서 같은 계정을 반복 공격하는 걸 막는다.
+    private static final int MAX_LOGIN_ATTEMPTS_PER_IP = 5;
+    // 이메일 단독(IP 무관) 기준 잠금. 공격자가 여러 IP(봇넷, VPN 등)로 분산해서 공격하면
+    // IP별 카운트가 나뉘어 위 제한을 우회할 수 있어서, IP와 무관하게 계정 전체로도 합산한다.
+    private static final int MAX_LOGIN_ATTEMPTS_PER_EMAIL = 15;
     private static final long LOGIN_ATTEMPT_WINDOW_MINUTES = 5;
     private static final long LOGIN_LOCK_MINUTES = 5;
     // 존재하지 않는 이메일일 때도 이 더미 해시와 비교 연산을 수행해, 비밀번호 비교에
@@ -45,31 +49,30 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public TokenResponse login(LoginRequest request, String clientIp) {
-        String attemptKeyBase = request.email() + ":" + clientIp;
-        String lockKey = LOGIN_LOCK_PREFIX + attemptKeyBase;
+        String ipAttemptKey = request.email() + ":" + clientIp;
+        String ipLockKey = LOGIN_LOCK_PREFIX + "ip:" + ipAttemptKey;
+        String emailLockKey = LOGIN_LOCK_PREFIX + "email:" + request.email();
 
-        if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(ipLockKey))
+                || Boolean.TRUE.equals(redisTemplate.hasKey(emailLockKey))) {
             throw new BusinessException(ErrorCode.LOGIN_LOCKED);
         }
 
         Optional<User> userOptional = userRepository.findByEmail(request.email());
 
         if (userOptional.isEmpty() || userOptional.get().getPassword() == null) {
-            // 존재하지 않는 이메일과, 소셜 로그인 전용이라 비밀번호가 없는 경우를
-            // 동일하게 처리한다. 비밀번호가 있는 것처럼 비교 연산을 수행해 응답 시간도
-            // 맞춘다. 결과는 버리고 항상 실패로 처리한다.
             passwordEncoder.matches(request.password(), DUMMY_PASSWORD_HASH);
-            recordLoginFailure(attemptKeyBase);
+            recordLoginFailure(request.email(), ipAttemptKey);
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
         User user = userOptional.get();
         if (!passwordEncoder.matches(request.password(), user.getPassword())) {
-            recordLoginFailure(attemptKeyBase);
+            recordLoginFailure(request.email(), ipAttemptKey);
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
-        clearLoginFailures(attemptKeyBase);
+        clearLoginFailures(request.email(), ipAttemptKey);
         markLoggedInNow(user.getId());
         return issueTokens(user.getId());
     }
@@ -144,20 +147,28 @@ public class AuthService {
         return issuedAtSeconds < Long.parseLong(lastLoginSeconds);
     }
 
-    private void recordLoginFailure(String attemptKeyBase) {
-        String attemptKey = LOGIN_ATTEMPT_PREFIX + attemptKeyBase;
+    private void recordLoginFailure(String email, String ipAttemptKey) {
+        incrementAndLockIfExceeded(LOGIN_ATTEMPT_PREFIX + "ip:" + ipAttemptKey,
+                LOGIN_LOCK_PREFIX + "ip:" + ipAttemptKey, MAX_LOGIN_ATTEMPTS_PER_IP);
+        // IP와 무관하게 계정 전체로도 실패 횟수를 합산해서, 여러 IP로 나눠 공격해도
+        // 결국 이 계정 자체가 잠기도록 한다.
+        incrementAndLockIfExceeded(LOGIN_ATTEMPT_PREFIX + "email:" + email,
+                LOGIN_LOCK_PREFIX + "email:" + email, MAX_LOGIN_ATTEMPTS_PER_EMAIL);
+    }
+
+    private void incrementAndLockIfExceeded(String attemptKey, String lockKey, int maxAttempts) {
         Long attempts = redisTemplate.opsForValue().increment(attemptKey);
         redisTemplate.expire(attemptKey, Duration.ofMinutes(LOGIN_ATTEMPT_WINDOW_MINUTES));
 
-        if (attempts != null && attempts >= MAX_LOGIN_ATTEMPTS) {
-            String lockKey = LOGIN_LOCK_PREFIX + attemptKeyBase;
+        if (attempts != null && attempts >= maxAttempts) {
             redisTemplate.opsForValue().set(lockKey, "1", Duration.ofMinutes(LOGIN_LOCK_MINUTES));
             redisTemplate.delete(attemptKey);
         }
     }
 
-    private void clearLoginFailures(String attemptKeyBase) {
-        redisTemplate.delete(LOGIN_ATTEMPT_PREFIX + attemptKeyBase);
+    private void clearLoginFailures(String email, String ipAttemptKey) {
+        redisTemplate.delete(LOGIN_ATTEMPT_PREFIX + "ip:" + ipAttemptKey);
+        redisTemplate.delete(LOGIN_ATTEMPT_PREFIX + "email:" + email);
     }
 
     public void logout(Long userId) {
@@ -169,7 +180,7 @@ public class AuthService {
     public TokenResponse refresh(RefreshTokenRequest request) {
         String refreshToken = request.refreshToken();
 
-        if (!jwtTokenProvider.validateToken(refreshToken)) {
+        if (!jwtTokenProvider.validateToken(refreshToken) || jwtTokenProvider.isAccessToken(refreshToken)) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
