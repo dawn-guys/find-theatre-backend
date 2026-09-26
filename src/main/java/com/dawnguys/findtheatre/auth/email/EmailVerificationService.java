@@ -16,23 +16,30 @@ public class EmailVerificationService {
     private static final String VERIFIED_PREFIX = "email-verified:";
     private static final String COOLDOWN_PREFIX = "email-cooldown:";
     private static final String ATTEMPT_PREFIX = "email-attempt:";
+    // 같은 IP에서 짧은 시간에 서로 다른 이메일로 계속 발송 요청하는 것을 막는다.
+    // "이메일별" 쿨다운만으로는 이메일 주소를 바꿔가며 요청하는 걸 막을 수 없다.
+    private static final String IP_ATTEMPT_PREFIX = "email-send-ip:";
     private static final long CODE_EXPIRATION_MINUTES = 5;
     private static final long VERIFIED_EXPIRATION_MINUTES = 30;
     private static final long CODE_EXPIRATION_SECONDS = CODE_EXPIRATION_MINUTES * 60;
     private static final long COOLDOWN_SECONDS = 60;
     private static final int MAX_ATTEMPTS = 5;
+    private static final long IP_ATTEMPT_WINDOW_MINUTES = 10;
+    private static final int MAX_SENDS_PER_IP = 5;
 
     private final EmailService emailService;
     private final RedisTemplate<String, String> redisTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public long sendCode(String email) {
+    public long sendCode(String email, String clientIp) {
         String cooldownKey = COOLDOWN_PREFIX + email;
         Boolean isOnCooldown = redisTemplate.hasKey(cooldownKey);
 
         if (Boolean.TRUE.equals(isOnCooldown)) {
             throw new BusinessException(ErrorCode.EMAIL_SEND_COOLDOWN);
         }
+
+        checkIpNotExceeded(clientIp);
 
         String code = generateCode();
         emailService.sendVerificationCode(email, code);
@@ -46,6 +53,18 @@ public class EmailVerificationService {
         redisTemplate.opsForValue().set(cooldownKey, "1", Duration.ofSeconds(COOLDOWN_SECONDS));
 
         return CODE_EXPIRATION_SECONDS;
+    }
+
+    // 같은 IP가 10분 안에 5번 넘게 발송을 시도하면(이메일 주소를 바꿔가며 요청해도)
+    // 더 이상 보내지 않는다. 실제 메일 발송 한도 소진, 제3자 스팸 신고를 막기 위함.
+    private void checkIpNotExceeded(String clientIp) {
+        String ipAttemptKey = IP_ATTEMPT_PREFIX + clientIp;
+        Long attempts = redisTemplate.opsForValue().increment(ipAttemptKey);
+        redisTemplate.expire(ipAttemptKey, Duration.ofMinutes(IP_ATTEMPT_WINDOW_MINUTES));
+
+        if (attempts != null && attempts > MAX_SENDS_PER_IP) {
+            throw new BusinessException(ErrorCode.EMAIL_SEND_COOLDOWN);
+        }
     }
 
     public void verifyCode(String email, String inputCode) {
