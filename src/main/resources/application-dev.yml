@@ -1,5 +1,8 @@
 kopis:
   base-url: http://kopis.or.kr/openApi/restful
+  sync:
+    # dev·prod가 같은 KOPIS 키를 쓰므로 prod(기본 04:00)와 시각을 나눈다. Asia/Seoul 기준.
+    cron: "0 0 6 * * *"
 
 app:
   cors:
