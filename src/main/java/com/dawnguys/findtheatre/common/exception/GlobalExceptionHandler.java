@@ -18,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 
 @Slf4j
 @RestControllerAdvice
@@ -159,6 +160,14 @@ public class GlobalExceptionHandler {
                                 HttpStatus.INTERNAL_SERVER_ERROR, "internal-server-error", "Internal Server Error",
                                 "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", request);
                 return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problemDetail);
+        }
+
+        // 필수 요청 파라미터가 빠졌을 때 발생한다. 클라이언트 요청 오류이므로 400으로 응답한다.
+        @ExceptionHandler(MissingServletRequestParameterException.class)
+        public ResponseEntity<ProblemDetail> handleMissingParameterException(MissingServletRequestParameterException e, HttpServletRequest request) {
+                log.warn("필수 파라미터 누락: {}", e.getMessage());
+                ProblemDetail problemDetail = buildProblemDetail(HttpStatus.BAD_REQUEST, "missing-parameter", "Missing Parameter", "필수 파라미터가 누락되었습니다: " + e.getParameterName(), request);
+        return ResponseEntity.badRequest().body(problemDetail);
         }
 
         // RFC 9457(Problem Details for HTTP APIs) 형식으로 응답 본문을 만든다.
