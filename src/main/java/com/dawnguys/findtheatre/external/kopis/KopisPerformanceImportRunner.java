@@ -24,6 +24,7 @@ public class KopisPerformanceImportRunner implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        kopisPerformanceSyncService.importPerformances(LocalDate.of(2026, 9, 15), LocalDate.of(2026, 10, 15));
+        kopisPerformanceSyncService.sync(
+                KopisSyncRequest.insertOnly(LocalDate.of(2026, 9, 15), LocalDate.of(2026, 10, 15)));
     }
 }

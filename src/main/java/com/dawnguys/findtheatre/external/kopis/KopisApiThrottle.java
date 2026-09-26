@@ -24,16 +24,25 @@ public class KopisApiThrottle {
     private int callCount = 0;
 
     public <T> T call(Supplier<T> apiCall) {
+        return call(apiCall, KopisSyncDeadline.none());
+    }
+
+    /**
+     * 실행 시간 한도를 넘겼으면 호출(재시도 포함)을 시작하지 않고, 재시도 대기가 한도를 넘기게 되면 기다리지 않고
+     * KopisSyncAbortedException으로 중단한다.
+     */
+    public <T> T call(Supplier<T> apiCall, KopisSyncDeadline deadline) {
         try {
-            return callWithRetry(apiCall);
+            return callWithRetry(apiCall, deadline);
         } finally {
             throttle();
         }
     }
 
-    private <T> T callWithRetry(Supplier<T> apiCall) {
+    private <T> T callWithRetry(Supplier<T> apiCall, KopisSyncDeadline deadline) {
         int attempt = 0;
         while (true) {
+            deadline.checkBeforeCall();
             try {
                 return apiCall.get();
             } catch (RestClientException e) {
@@ -42,6 +51,7 @@ public class KopisApiThrottle {
                     throw e;
                 }
                 long backoffMillis = RETRY_BACKOFF_BASE_MILLIS * (1L << (attempt - 1));
+                deadline.checkBeforeWait(backoffMillis, e);
                 System.out.printf("경고: KOPIS 호출 실패(시도 %d/%d), %d초 후 재시도 - %s%n",
                         attempt, MAX_RETRIES, backoffMillis / 1000, e.getMessage());
                 sleep(backoffMillis);

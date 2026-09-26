@@ -3,6 +3,10 @@ package com.dawnguys.findtheatre.external.kopis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.dawnguys.findtheatre.support.MutableClock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClientException;
@@ -44,5 +48,41 @@ class KopisApiThrottleTest {
                 .hasCauseInstanceOf(InterruptedException.class);
         assertThat(attempts[0]).isEqualTo(1);
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    }
+
+    @Test
+    void 실행_시간_한도가_지났으면_호출을_시작하지_않고_중단_예외가_난다() {
+        // given
+        MutableClock clock = new MutableClock(Instant.parse("2026-09-27T19:00:00Z"), ZoneOffset.UTC);
+        KopisSyncDeadline deadline = KopisSyncDeadline.after(clock, Duration.ofMinutes(110));
+        clock.advance(Duration.ofMinutes(110));
+        int[] attempts = {0};
+
+        // when & then
+        assertThatThrownBy(() -> throttle.call(() -> attempts[0]++, deadline))
+                .isInstanceOf(KopisSyncAbortedException.class)
+                .hasMessageContaining("실행 시간 한도(110분)");
+        assertThat(attempts[0]).isZero();
+    }
+
+    @Test
+    void 재시도_대기가_실행_시간_한도를_넘기면_기다리지_않고_중단_예외가_난다() {
+        // given: 한도까지 30초 남았는데 첫 재시도 대기는 60초다.
+        MutableClock clock = new MutableClock(Instant.parse("2026-09-27T19:00:00Z"), ZoneOffset.UTC);
+        KopisSyncDeadline deadline = KopisSyncDeadline.after(clock, Duration.ofMinutes(110));
+        clock.advance(Duration.ofMinutes(110).minusSeconds(30));
+        int[] attempts = {0};
+        long startedAt = System.nanoTime();
+
+        // when & then
+        assertThatThrownBy(() -> throttle.call(() -> {
+            attempts[0]++;
+            throw new RestClientException("Request Blocked");
+        }, deadline))
+                .isInstanceOf(KopisSyncAbortedException.class)
+                .hasMessageContaining("재시도 대기(60초)")
+                .hasCauseInstanceOf(RestClientException.class);
+        assertThat(attempts[0]).isEqualTo(1);
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(10));
     }
 }
