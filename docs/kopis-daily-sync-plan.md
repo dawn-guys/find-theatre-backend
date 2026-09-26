@@ -1,0 +1,305 @@
+# KOPIS 공연 데이터 매일 동기화 계획 (개발·운영 서버)
+
+## 배경
+
+지금 KOPIS 연동은 로컬용 일회성 적재(`kopis-import` 프로필, 2026-09-15~10-15 고정)뿐이고, **이미 있는 공연은 건너뛰기만 하고 갱신하지 않는다.** 개발·운영 서버는 공연 데이터를 계속 최신으로 유지해야 하므로, 매일 새벽 KOPIS를 호출해 **새 공연은 insert, 바뀐 공연은 update**하는 스케줄 작업을 만든다.
+
+## 확정된 결정
+
+| 항목 | 결정 | 이유 |
+| --- | --- | --- |
+| 조회 범위 | 실행일 기준 **오늘-30일 ~ 오늘+89일 (총 120일)** | 이미 시작한 공연의 변경도 잡기 위해 과거 30일 포함. KOPIS는 한 번에 31일까지만 조회되므로 31일 구간 4개로 나눠 조회한다. |
+| 변경분 갱신 | 매일 **KOPIS가 최근 7일 안에 등록·수정됐다고 알려준 공연** | 공연목록 API의 `afterdate`("해당일자 이후 등록/수정된 항목만")를 쓴다. 날짜 단위이고 KOPIS 반영이 늦을 수 있어 어제가 아니라 7일 전부터 조회한다(2026-09-25 확인: `afterdate=어제` → 0건, `일주일 전` → 100건). |
+| 놓친 갱신 복구 | **요일별 조각 재검증** — 기존 공연을 공연 ID 해시로 7조각에 고정 배정하고, 매일 그날 요일의 조각을 상세 조회해 갱신 | 변경분 방식만으로는 갱신 실패가 7일을 넘기면 다시 잡히지 않는다. 한 번에 전체를 재검증하면(약 3,500건) 시간 한도에 걸려 매주 같은 뒷부분이 계속 빠질 수 있다. 하루 약 1/7(약 500건, 5~6분)이라 한도에 걸릴 일이 거의 없고, 저장할 상태도 스키마 변경도 없다. |
+| 실행 시각 | **prod 04:00, dev 06:00 (KST)** | dev·prod가 같은 KOPIS 키를 쓰고, 서버마다 스로틀이 호출량을 공유하지 않는다. 서버는 UTC이므로 `zone = "Asia/Seoul"`을 명시한다. |
+| 실행 시간 한도 | **110분이 지나면 새 작업을 시작하지 않는다** | 보통 prod가 dev 시작 전에 끝나게 하기 위함이다. 종료 시각을 보장하지는 않는다 — 아래 "중단 처리" 참고. |
+| HTTP 타임아웃 | **연결 5초, 응답 30초** | 지금은 타임아웃이 없어 응답이 오지 않으면 재시도·백오프로 넘어가지도 못하고 무한정 기다릴 수 있다. |
+| 실행 환경 | **dev·prod 프로필에서만** | 로컬에서 앱을 띄울 때 KOPIS를 호출하지 않는다. 로컬 적재는 기존 `kopis-import` 그대로. |
+| 스키마 | **변경 없음** | 서버는 `ddl-auto: validate`라 컬럼이 늘면 번호 SQL 스크립트가 필요하다. 기존 컬럼만 쓴다. |
+| 동시 실행 | 분산 락 없음 | 서버마다 앱 인스턴스가 하나(systemd jar 1개)다. |
+
+### 복구 보장 범위
+
+- **새 공연 누락:** 다음 실행에서 보충된다(목록 전체를 매일 보므로).
+- **최근 7일 안의 변경:** 7일 동안 한 번이라도 실행이 끝까지 가면 반영된다.
+- **그보다 오래된 변경·갱신 실패:** 그 공연이 속한 조각의 요일 실행이 해당 공연까지 처리하면 반영된다. 그 요일 실행이 중단되면 다음 주 같은 요일로 밀린다. 매일 결과가 `ABORTED`로 반복되면 복구되지 않으므로, 이는 로그로 감지해 원인을 해결해야 하는 상황이다.
+
+## 동기화 방식
+
+동기화 모드는 두 가지다.
+
+- **insert만 (로컬 적재 러너):** 아래 2의 "DB에 없는 공연 insert"만 한다. 기존 공연은 어떤 경우에도 수정하지 않는다 — 변경분 갱신, 조각 재검증, 범위 밖 재검증을 모두 하지 않는다.
+- **일일 동기화 (서버 스케줄러):** 아래 1 → 2 → 3을 모두 한다.
+
+1. **변경분 갱신:** 목록을 `afterdate=오늘-7`로 조회 → 나온 공연을 상세 조회해 **upsert**(없으면 insert, 있으면 update).
+2. **전체 목록 처리:** 목록을 `afterdate` 없이 조회하면서 공연마다
+   - DB에 **없으면** → 상세 조회 후 insert
+   - 있고 **오늘 요일의 조각이면** → 상세 조회 후 update
+   - 그 외 → 상세 조회 없이 스킵
+
+   목록에서 본 공연 ID를 모두 기억한다.
+3. **범위 밖 이동 재검증:** DB에서 공연 기간이 조회 범위와 겹치는데 **2의 목록에는 없던** 공연을 찾아, ID로 상세 재조회해 갱신한다. 일정이 범위 밖(예: +89일 이후)으로 연기돼 목록에서 빠진 공연의 옛 일정이 남는 것을 막는다. KOPIS에 상세가 없으면(삭제 등) 로그만 남긴다(삭제는 범위 밖). **2의 목록 조회가 모든 구간에서 정상 완료된 경우에만** 실행한다 — 도중에 멈춘 목록으로 판단하면 멀쩡한 공연을 "빠졌다"고 오판한다.
+
+- **조각 배정:** `Math.floorMod(kopisId.hashCode(), 7)`이 오늘 요일 번호(월=0 … 일=6)와 같으면 오늘의 조각이다. `String.hashCode`는 Java 명세로 값이 정해져 있어 서버·재시작과 무관하게 항상 같은 조각에 배정된다.
+- **중복 방지:** 기간이 긴 공연은 31일 구간 여러 개의 목록에 모두 나온다. 한 실행 안에서 상세 조회·저장한 공연 ID를 기억해 두고, 다시 나오면 건너뛴다(1에서 처리한 공연도 2에서 다시 조회하지 않는다).
+
+### 실행 결과
+
+동기화는 건수와 함께 **결과 상태**를 반환한다. **최종 상태는 3(범위 밖 재검증)까지 끝난 뒤 확정**하며, 1·2·3 어느 단계에서 생긴 일이든 합산한다.
+
+| 상태 | 조건 |
+| --- | --- |
+| `ABORTED` | 어느 단계에서든 KOPIS 호출 실패(재시도 5회 소진), 실행 시간 한도 도달, 인터럽트(서버 종료 등) |
+| `PARTIAL` | 중단은 없었지만, 어느 단계에서든 개별 공연 처리 실패가 있거나, 어떤 구간이 페이지 상한에 걸림 |
+| `SUCCESS` | 모든 단계를 끝까지 했고 실패 0건 |
+
+- 3(범위 밖 재검증)은 1·2가 `ABORTED`이거나 페이지 상한에 걸렸으면 건너뛴다. 3을 하다가 KOPIS 호출이 실패하면 최종 결과는 `ABORTED`, 개별 저장이 실패하면 `PARTIAL`이다.
+- 중단·상한 시에는 **어느 단계·구간·페이지에서, 왜** 멈췄는지 함께 반환한다.
+- 지금 코드는 KOPIS 오류를 잡고 정상 반환하고, 페이지 상한에 걸려도 다음 구간으로 넘어간다. 그래서 `실패: 0건`이어도 다 끝났다는 보장이 없다. 이 상태 구분으로 해결한다.
+- 페이지 상한 경고는 "상한 페이지까지 모두 데이터가 있었을 때"만 낸다(지금은 마지막 페이지가 딱 상한 번호여도 경고가 난다).
+
+### 중단 처리
+
+- **인터럽트를 공연 1건의 오류로 삼키지 않는다.** 지금 `KopisApiThrottle`은 인터럽트 시 `IllegalStateException`을 던지는데, 동기화 루프의 공연별 `catch (Exception e)`가 이를 잡고 다음 공연으로 넘어간다. 전용 예외(중단 신호)로 바꿔 `RestClientException`처럼 실행 전체를 멈추게 한다. 인터럽트 플래그는 복원한다.
+- **실행 시간 한도는 "새 작업을 시작하지 않는 한도"다. 진행 중인 작업을 강제로 끊지 않으며, 종료 시각을 보장하지 않는다.**
+  - 매 KOPIS 호출과 백오프 대기 전에 확인해, 한도가 지났으면 시작하지 않고 `ABORTED`로 끝낸다. 백오프 대기가 한도를 넘기게 되면 기다리지 않고 바로 끝낸다.
+  - 이미 시작한 작업은 끝까지 간다. 대기 시간이 제한되는 것은 HTTP 호출(연결 5초 + 응답 30초)과 DB 커넥션 획득(HikariCP 기본 30초)뿐이고, **DB 잠금 대기에는 제한이 없다.** 그래서 110분 뒤 언제 끝나는지 보장할 수 없다.
+  - dev 시작(06:00)까지 10분 여유를 두지만, **두 서버의 실행 겹침을 보장해서 막지는 않는다.** 겹치더라도 dev·prod는 DB가 달라 데이터 충돌은 없고, 같은 KOPIS 키의 호출량이 잠시 합쳐질 뿐이다. 그로 인해 차단되면 재시도·백오프를 거치고, 최악의 경우 `ABORTED`로 끝나 다음 날 실행이 복구한다.
+
+## 진행 방식
+
+- 한 번에 다 하지 않고 **아래 단계 순서대로** 진행한다.
+- 각 단계가 끝나면 **체크리스트를 모두 확인한 뒤** 다음 단계로 넘어간다. 체크리스트가 통과하지 않으면 다음 단계를 시작하지 않는다.
+- 단계마다 커밋을 나눈다(브랜치 `feature/kopis-daily-sync`).
+- **실제 KOPIS 호출은 5단계에서만** 한다. 1~4단계는 테스트로 확인해서 API 차단 위험을 줄인다.
+
+---
+
+## 1단계. KOPIS 호출 준비와 안전장치
+
+**목표:** 변경분 조회를 준비하고, 서버에서 오래 돌아도 멈출 수 있게 만든다. 로컬 적재 러너의 동작은 바뀌지 않는다.
+
+**변경 파일:** `external/kopis/KopisClient.java`, `config/KopisClientConfig.java`, `external/kopis/KopisApiThrottle.java`, `external/kopis/KopisPerformanceSyncService.java`(호출부)
+
+**할 일**
+
+1. `fetchPerformances`에 `LocalDate afterDate` 파라미터(null 허용)를 추가한다. null이 아니면 `afterdate=yyyyMMdd`를 붙인다. 호출부는 한 곳(`fetchPage`)뿐이고 `null`을 넘긴다.
+2. `KopisClientConfig`에 연결 5초·응답 30초 타임아웃을 설정한다. 타임아웃은 `RestClientException`(`ResourceAccessException`)이라 기존 재시도·백오프를 그대로 탄다.
+3. 중단 신호용 예외를 만들고, `KopisApiThrottle`의 인터럽트 처리를 이 예외로 바꾼다. 동기화 루프에서 공연별 `catch`가 이 예외를 삼키지 않고 다시 던지게 한다.
+4. 테스트: `MockRestServiceServer`로 요청 URL 검증, 인터럽트 시 중단 예외 전파 검증.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] `afterDate`를 넘기면 요청 URL에 `afterdate=yyyyMMdd`가 붙고, `null`이면 없다(테스트).
+- [ ] 기존 파라미터(`service`, `stdate`, `eddate`, `cpage`, `rows`)가 그대로다(테스트).
+- [ ] `kopisRestClient`에 연결·응답 타임아웃이 설정돼 있다(코드 확인).
+- [ ] 스로틀 대기 중 인터럽트가 오면 중단 예외가 나고 인터럽트 플래그가 유지된다(테스트).
+- [ ] 동기화 루프가 중단 예외를 공연 1건의 오류로 처리하지 않고 실행을 멈춘다(테스트).
+- [ ] `./gradlew build` 통과.
+
+## 2단계. 기존 공연을 update할 수 있게 만들기
+
+**목표:** KOPIS 상세 응답으로 이미 저장된 공연을 갱신할 수 있게 한다. 아직 동기화 흐름에는 연결하지 않는다.
+
+**변경 파일:** `performance/Performance.java`, `performance/PerformanceRepository.java`, `external/kopis/KopisPerformanceWriter.java`(신규), `src/test/resources/application-test.yml`(신규), 테스트 DB 이름 확인 장치(신규, 테스트 코드), `scripts/local-test-db-setup.sql`(신규), `src/test/.../FindTheatreApplicationTests.java`, `build.gradle`
+
+**할 일**
+
+1. `Performance.updateFrom(Performance source)`: KOPIS에서 온 필드 전부와 `theatre`를 복사한다.
+   - 복사하지 않는 것은 `id`, `kopisId`, **로컬 감사 필드 `createdAt`·`updatedAt`**뿐이다. KOPIS 원본 시각인 `kopisRegisteredAt`·`kopisUpdatedAt`은 원본에 맞춰 **복사한다.**
+   - 컬렉션(`introImageUrls`, `ticketingSites`)은 새 리스트로 바꾸지 않고 `clear()` + `addAll()`로 교체한다. 범용 setter는 추가하지 않는다(`Theatre.updateFacilityDetails`와 같은 방식).
+   - 매퍼(`KopisPerformanceMapper.toEntity`)를 그대로 재사용한다: 상세 응답으로 새 `Performance`를 만들고 기존 엔티티에 `updateFrom`한다. 필드 목록을 두 곳에 중복으로 쓰지 않는다.
+2. `PerformanceRepository`에 `Optional<Performance> findByKopisId(String kopisId)` 추가.
+3. `KopisPerformanceWriter`(신규 빈): `@Transactional upsert(KopisPerformanceDetailItem detail, Theatre theatre)` — 있으면 `updateFrom`, 없으면 `save`. 신규인지 갱신인지 반환한다.
+   - **별도 빈인 이유:** 지연 로딩되는 `@ElementCollection`을 `clear()`하려면 트랜잭션 안이어야 한다(`open-in-view: false`). 같은 클래스 안에서 `@Transactional` 메서드를 호출하면 프록시를 거치지 않아 트랜잭션이 적용되지 않는다.
+   - **KOPIS HTTP 호출은 트랜잭션 밖에서 끝낸다.** 백오프 대기 동안 DB 커넥션을 잡고 있지 않기 위함이다. writer는 이미 받아온 상세 응답과 극장만 받는다.
+4. **모든 DB 연동 테스트를 테스트 전용 DB·전용 계정으로 격리한다.** 새 writer 테스트만이 아니라 기존 `FindTheatreApplicationTests`(지금은 프로필 지정 없는 `@SpringBootTest`라 로컬 개발 DB에 붙고, `ddl-auto: update`로 스키마까지 고칠 수 있음)도 포함한다. 같은 DB 안에서 스키마만 나누는 방식은 스키마를 생략한 SQL이 기존 테이블에 닿을 수 있어 격리를 보장하지 못하므로 쓰지 않는다.
+   - **보호는 두 겹이다.**
+     - **실제 보호 — DB와 계정 권한:** 테스트 DB `findtheatre_test`를 기존 PostgreSQL 안에 따로 두고, 그 DB의 소유자인 **테스트 전용 계정 `findtheatre_test`**(superuser 아님)로만 접속한다. 이 계정은 개발 DB 테이블에 권한이 없어서, 설정을 잘못해 개발 DB를 가리켜도 테이블을 만들거나 지우거나 고칠 수 없다. 개발 DB 계정(Compose의 `POSTGRES_USER`는 superuser)은 테스트에 쓰지 않는다.
+     - **보조 장치 — DB 이름 확인:** 테스트 컨텍스트가 시작할 때 **빈을 만들기 전에**(DataSource·Hibernate 초기화 전) 접속 URL의 DB 이름을 확인해, `_test`로 끝나지 않으면 즉시 실패시킨다. `test` 프로필에서만 동작하는 테스트 코드로 둔다.
+   - `application-test.yml`: 로컬 설정의 DB 주소·계정을 물려받지 않고 테스트 DB를 명시한다.
+     - URL: `jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}`. 호스트·포트는 개발 DB와 같은 PostgreSQL을 가리키므로, 포트를 바꿔 쓰거나 다른 호스트의 PostgreSQL을 쓰는 환경도 같은 값을 주면 되고 DB 이름만 달라진다.
+     - 계정: `${TEST_DB_USERNAME:findtheatre_test}` / `${TEST_DB_PASSWORD:findtheatre_test}`. 로컬 전용 테스트 계정이라 기본 비밀번호를 둔다(서버에는 만들지 않는다).
+     - `ddl-auto`는 `create-drop`. 테스트 DB에는 지켜야 할 데이터가 없다.
+   - 적용 방법(둘 다 한다):
+     - `build.gradle`의 `test` 태스크에 `spring.profiles.active=local,test`를 시스템 속성으로 준다. `./gradlew build`로 도는 모든 테스트에 적용되고, 앞으로 추가될 테스트가 프로필 지정을 빠뜨려도 막아준다.
+     - DB 연동 테스트 클래스(`FindTheatreApplicationTests`, writer 테스트)에 `@ActiveProfiles({"local", "test"})`를 붙인다. IDE가 Gradle 없이 테스트를 돌릴 때를 위한 것이다. (`chore/docker-local-env`가 같은 줄에 `@ActiveProfiles("local")`을 넣어 머지 시 작은 충돌이 난다 → `{"local", "test"}`로 해결.)
+   - **테스트 DB 준비 스크립트** `scripts/local-test-db-setup.sql`(신규): 테스트 계정, 테스트 DB(소유자는 테스트 계정), PostGIS 확장(이미지에 있을 때만)을 준비한다. 여러 번 실행해도 안전해야 하지만, **이미 있는 객체를 무조건 유지하지는 않는다** — 잘못된 권한까지 유지되면 위의 "실제 보호" 전제가 깨지기 때문이다.
+     - **검증을 먼저 모두 하고, 통과했을 때만 만든다.** 하나라도 기대와 다르면 아무것도 바꾸지 않고 오류로 멈춘다(`psql -v ON_ERROR_STOP=1`, 검증은 `RAISE EXCEPTION`).
+     - 계정이 이미 있으면 확인: superuser 아님, `CREATEDB`·`CREATEROLE`·`REPLICATION`·`BYPASSRLS` 없음, 다른 역할의 멤버가 아님(`pg_auth_members`에 없음 — 역할 상속으로 권한을 물려받지 않게).
+     - DB가 이미 있으면 확인: 소유자가 테스트 계정.
+     - 없는 것만 만든다: 계정은 `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`로, DB는 `OWNER` 테스트 계정으로. 기존 계정의 비밀번호는 바꾸지 않는다.
+     - 검증에 실패하면 원인(예: 같은 이름의 superuser 계정)을 사람이 확인해 직접 정리한 뒤 다시 실행한다. 스크립트가 자동으로 권한을 고치거나 지우지 않는다.
+     - 계정·DB 이름은 psql 변수(`test_user`, `test_db`, 기본값 `findtheatre_test`)로 바꿀 수 있게 한다. 사람마다 테스트 DB를 나눌 때와, 아래 체크리스트의 실패 확인을 검증용 이름으로 할 때 쓴다. `test_db`도 `_test`로 끝나야 하며, 아니면 멈춘다.
+     - Docker 이미지의 초기화 스크립트(`docker-entrypoint-initdb.d`)는 **데이터 디렉터리가 비어 있을 때만** 실행돼서 기존 볼륨이 있는 팀원에게는 적용되지 않는다. 그래서 초기화 스크립트에만 기대지 않고, 이 스크립트를 관리자 계정으로 직접 실행한다. 볼륨을 지울 필요가 없다.
+     - 실행 예: `docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U <POSTGRES_USER> -d postgres -v test_password=... -f - < scripts/local-test-db-setup.sql`. Docker가 아니면 관리자 계정으로 `psql -v ON_ERROR_STOP=1 -f`로 실행한다. `CREATE DATABASE`는 트랜잭션 안에서 실행할 수 없으므로 `--single-transaction`은 쓰지 않는다. 기존 설정 불일치는 변경 전에 차단한다. 생성 도중 장애로 일부만 생성될 수 있으나(예: 계정만 만들어지고 DB 생성 실패), 재실행하면 검증 후 누락된 작업을 완료한다 — 스크립트가 만든 계정은 검증을 통과하므로 이어서 DB를 만든다.
+     - PostGIS 확장은 PR #34(PostGIS 거리 계산)가 들어오면 테스트에서도 필요하므로 미리 준비한다. `CREATE EXTENSION`은 관리자 권한이 필요해 이 스크립트에서 만든다.
+   - **같은 PostgreSQL을 여러 사람이 공유한다면** `create-drop`이 서로의 테스트를 망가뜨리지 않게 사람마다 `TEST_DB_NAME`을 나눈다(예: `findtheatre_<이름>_test`). 지금은 각자 자기 PostgreSQL을 쓰므로 해당 없다.
+5. 테스트:
+   - `updateFrom` 단위 테스트.
+   - writer DB 테스트는 **테스트 트랜잭션 없이** writer 빈을 직접 호출한다(테스트 트랜잭션 안에서 부르면 writer의 `@Transactional`이 빠져도 지연 로딩이 성공해 버그를 가린다). 저장 결과는 **별도 트랜잭션**(`TransactionTemplate`)에서 재조회해 확인하고, 만든 데이터는 테스트가 직접 지운다.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] `updateFrom` 후 KOPIS 필드·`theatre`·`kopisRegisteredAt`·`kopisUpdatedAt`이 새 값이다(단위 테스트).
+- [ ] `updateFrom` 후 `id`, `kopisId`, `createdAt`은 그대로다(단위 테스트).
+- [ ] 테스트 트랜잭션 없이 writer로 기존 공연을 update하면 `LazyInitializationException` 없이 성공한다(DB 테스트).
+- [ ] 별도 트랜잭션에서 재조회한 공연의 두 컬렉션이 새 내용으로 교체돼 있다(DB 테스트).
+- [ ] 재조회한 공연의 `createdAt`은 그대로, `updatedAt`은 갱신 전보다 뒤다(DB 테스트).
+- [ ] upsert 도중 예외가 나면 공연 필드와 컬렉션이 모두 이전 상태로 남는다(DB 롤백 테스트).
+- [ ] writer의 `@Transactional`을 일부러 지우면 DB 테스트가 실패한다(한 번 확인하고 되돌림).
+- [ ] 준비 스크립트를 **기존 개발 데이터가 있는 볼륨**에 볼륨 삭제 없이 적용할 수 있고, 두 번 연속 실행해도 오류 없이 끝난다.
+- [ ] 준비 스크립트가 잘못된 기존 객체를 만나면 아무것도 바꾸지 않고 멈춘다. 확인은 **별도 이름의 검증용 계정·DB**로 한다(예: `tmp_check_test` 계정을 superuser로 만들어 두고 이 이름으로 스크립트 실행 → 실패, 소유자가 다른 `tmp_check_test` DB → 실패). 확인 뒤 검증용 객체는 지운다. 개발 DB·계정은 건드리지 않는다.
+- [ ] 테스트 계정의 속성이 기대와 같다: `pg_roles`에서 `rolsuper`·`rolcreatedb`·`rolcreaterole`·`rolreplication`·`rolbypassrls`가 모두 false, `pg_auth_members`에 멤버십 없음, 테스트 DB의 소유자. PostGIS 이미지라면 테스트 DB에 `postgis` 확장이 있다.
+- [ ] **개발 DB에 대한 권한은 카탈로그 조회로 확인한다(실제 개발 테이블에 쓰기·삭제를 시도하지 않는다).** 관리자로 개발 DB에서:
+  - 개발 테이블 중 테스트 계정이 쓸 수 있는 것이 없다: `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND has_table_privilege('findtheatre_test', format('%I.%I', schemaname, tablename), 'INSERT, UPDATE, DELETE, TRUNCATE')` → 0행(PUBLIC에 준 권한도 함께 걸러짐).
+  - 테스트 계정이 소유한 개발 테이블이 없고, `public` 스키마에 `CREATE` 권한이 없다(`has_schema_privilege('findtheatre_test', 'public', 'CREATE')` → false).
+- [ ] **실제 SQL 실행 확인은 검증용 테이블에만 한다.** 관리자가 개발 DB에 검증용 테이블(예: `perm_check_tmp`)을 만든 뒤, 테스트 계정으로 그 테이블에 `INSERT`·`DROP`을 시도해 권한 오류를 확인하고, 관리자가 검증용 테이블을 지운다.
+- [ ] 테스트 DB 이름을 `_test`로 끝나지 않게 바꾸면(예: `TEST_DB_NAME=findtheatre`) 테스트가 DB에 접속하기 전에 실패하고, 개발 DB에 아무 변경이 없다(보조 장치 확인).
+- [ ] `./gradlew build`가 테스트 DB에 테스트 계정으로만 접속한다(테스트 중 `pg_stat_activity`의 `datname`·`usename` 확인).
+- [ ] 사후 확인: `./gradlew build` 전후로 개발 DB의 `pg_stat_user_tables`(`n_tup_ins`, `n_tup_upd`, `n_tup_del`)와 `pg_dump --schema-only` 결과가 같다(통계는 몇 초 늦게 반영되므로 잠시 뒤 조회).
+- [ ] 테스트 DB가 비어 있는 상태(테이블 없음)에서도 `./gradlew build`가 통과한다.
+- [ ] `FindTheatreApplicationTests`와 writer 테스트에 `@ActiveProfiles({"local", "test"})`가 있고, `build.gradle`의 `test` 태스크에 테스트 프로필 속성이 있다.
+- [ ] `Performance`에 범용 setter가 추가되지 않았다.
+- [ ] `./gradlew build` 통과.
+
+## 3단계. 동기화 흐름 (변경분 갱신 + 전체 목록 처리 + 결과 상태)
+
+**목표:** "동기화 방식"의 1·2와 "실행 결과", 실행 시간 한도를 구현한다. 아직 스케줄러와 범위 밖 재검증은 없다.
+
+**변경 파일:** `external/kopis/KopisPerformanceSyncService.java`, `external/kopis/KopisSyncResult.java`(신규), `external/kopis/KopisPerformanceImportRunner.java`
+
+**할 일**
+
+1. `importPerformances(start, end)`를 모드(insert만 / 일일 동기화), 오늘 날짜(조각 계산용), 실행 시간 한도를 받는 동기화 메서드로 바꾼다. 저장은 모두 `KopisPerformanceWriter`를 거친다.
+2. 조각 배정(`Math.floorMod(kopisId.hashCode(), 7)` == 오늘 요일 번호)으로 2의 update 대상을 고른다.
+3. 한 실행 안에서 처리한 공연 ID를 `Set`으로 기억해 중복을 건너뛴다. 2의 목록에서 본 공연 ID도 모아 둔다(4단계에서 사용).
+4. 극장은 지금처럼 `findByKopisId` → 없으면 `KopisTheatreSyncService.createTheatre`(트랜잭션 밖). 기존 극장 정보 갱신은 범위 밖.
+5. 실행 시간 한도를 매 KOPIS 호출과 백오프 대기 전에 확인한다.
+6. `KopisSyncResult`(상태, 신규/갱신/스킵/실패 건수, 중단 단계·구간·페이지와 사유)를 반환한다. 페이지 상한 판단을 고친다.
+   - 조각 재검증은 따로 센다: **오늘 조각 대상**(목록에 나온 기존 공연 중 오늘 조각), **앞 단계에서 이미 처리돼 제외**, **조각 갱신**, **조각 실패**. 끝까지 실행됐다면 `대상 = 제외 + 갱신 + 실패`가 성립해야 한다.
+7. 로컬 적재 러너는 "insert만" 모드로 호출만 바꾼다.
+8. Mockito 단위 테스트(`AuthServiceTest`와 같은 방식). 시간은 고정 시계를 주입해 테스트한다.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] 최근 변경된 기존 공연 → 상세 조회 1회 + update(테스트).
+- [ ] DB에 없는 새 공연(변경분 목록과 전체 목록에 모두 있음) → 상세 조회 **1회만** + insert(테스트).
+- [ ] 변경되지 않은 기존 공연 중 오늘 조각이 아닌 것 → 상세 조회 없이 스킵(테스트).
+- [ ] 변경되지 않은 기존 공연 중 오늘 조각인 것 → 상세 조회 + update(테스트).
+- [ ] 같은 공연 ID는 요일이 같으면 항상 같은 조각이고, 7일 동안 정확히 한 번 조각 대상이 된다(테스트).
+- [ ] 오늘 조각 대상이면서 변경분 갱신에서 이미 처리된 공연은 다시 조회하지 않고 "제외"로 세며, 나머지 조각 대상은 모두 상세 조회·갱신된다. 결과에서 `대상 = 제외 + 갱신 + 실패`가 성립한다(테스트).
+- [ ] 같은 공연이 여러 구간에 나와도 상세 조회·update는 1회만 한다(테스트).
+- [ ] "insert만" 모드는 `afterdate` 조회를 하지 않고, 기존 공연을 한 건도 상세 조회·수정하지 않는다(테스트).
+- [ ] KOPIS 호출 실패 → `ABORTED`, 중단 단계·구간·페이지가 결과에 담긴다(테스트).
+- [ ] 실행 시간 한도가 지나면 다음 KOPIS 호출을 시작하지 않고 `ABORTED`(테스트).
+- [ ] 한도로 중단된 다음 날 실행에서, 중단 전에 처리하지 못한 최근 7일 변경분과 새 공연이 반영된다(테스트).
+- [ ] 페이지 상한에 걸린 구간 → `PARTIAL`, 해당 구간이 결과에 담긴다(테스트).
+- [ ] 마지막 페이지 번호가 딱 상한이어도 데이터가 끝났으면 상한 경고가 나지 않는다(테스트).
+- [ ] 공연 1건 저장 실패 → 그 건만 실패 처리, 나머지는 계속, 결과는 `PARTIAL`(테스트).
+- [ ] 모두 정상 → `SUCCESS`(테스트).
+- [ ] 로컬 적재 러너의 동작(insert만)이 바뀌지 않았다.
+- [ ] `./gradlew build` 통과.
+
+## 4단계. 범위 밖으로 옮겨진 공연 재검증
+
+**목표:** "동기화 방식"의 3을 구현하고, 최종 결과 상태를 재검증까지 포함해 확정한다.
+
+**변경 파일:** `performance/PerformanceRepository.java`, `external/kopis/KopisPerformanceSyncService.java`
+
+**할 일**
+
+1. 조회 범위와 기간이 겹치는 공연을 찾는 조회를 추가한다(`startDate <= 범위 끝 AND endDate >= 범위 시작`).
+2. 그중 이번 실행의 목록에서 보지 못한 공연을 ID로 상세 재조회 → writer로 갱신. 상세가 없으면 로그만 남긴다.
+3. **"일일 동기화" 모드에서만** 실행한다. "insert만" 모드에서는 하지 않는다.
+4. 재검증 중 KOPIS 호출 실패·실행 시간 한도는 `ABORTED`, 개별 저장 실패는 `PARTIAL`로 최종 상태에 합산한다. 결과에 재검증 건수를 추가한다.
+5. Mockito 단위 테스트.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] 범위 안에 있던 공연이 목록에서 빠지면 ID로 재조회해 새 일정으로 갱신된다(테스트).
+- [ ] 목록에 있던 공연은 재검증 대상이 아니다(테스트).
+- [ ] "insert만" 모드에서는 목록에서 빠진 공연이 있어도 재검증하지 않고 기존 공연을 수정하지 않는다(테스트).
+- [ ] 1·2가 `ABORTED`이거나 페이지 상한에 걸렸으면 재검증을 하지 않는다(테스트).
+- [ ] 1·2가 정상이어도 재검증 중 KOPIS 재시도가 소진되면 최종 결과는 `ABORTED`(테스트).
+- [ ] 1·2가 정상이어도 재검증 중 개별 저장이 실패하면 최종 결과는 `PARTIAL`(테스트).
+- [ ] 상세 조회 결과가 없으면 삭제하지 않고 로그만 남긴다(테스트).
+- [ ] `./gradlew build` 통과.
+
+## 5단계. 매일 새벽 스케줄러
+
+**목표:** dev·prod 서버에서 매일 동기화를 실행한다. **이 단계에서 처음으로 실제 KOPIS를 호출해 확인한다.**
+
+**변경 파일:** `external/kopis/KopisSyncScheduler.java`(기존 빈 뼈대 채우기), `config/SchedulingConfig.java`(신규), `src/main/resources/application-dev.yml`
+
+**할 일**
+
+1. `SchedulingConfig`: `@Configuration @EnableScheduling`.
+2. `KopisSyncScheduler`:
+   - `@Profile({"dev", "prod"})` — 로컬에서는 빈이 생성되지 않는다.
+   - `@Scheduled(cron = "${kopis.sync.cron:0 0 4 * * *}", zone = "Asia/Seoul")` — 기본은 prod 기준 04:00.
+   - 오늘 날짜는 `PerformanceStatus.today()`(Asia/Seoul 고정)를 재사용해 "일일 동기화" 모드로 실행한다(범위 오늘-30 ~ 오늘+89, 변경분 기준 오늘-7, 실행 시간 한도 110분).
+   - 결과 상태에 따라 로그 레벨을 나눈다(`SUCCESS` info, `PARTIAL` warn, `ABORTED` error).
+   - 뼈대에 있던 사용하지 않는 `KopisClient` 필드는 지운다.
+3. `application-dev.yml`에 `kopis.sync.cron: "0 0 6 * * *"`(dev 06:00). `chore/docker-local-env`도 이 파일을 고쳐서 머지할 때 작은 충돌이 날 수 있다.
+4. 로컬에서 실제 KOPIS로 확인한다.
+   - 목록 API를 `afterdate=오늘-7`로 한 번 조회해 **변경분 목록에 실제로 있는 공연 ID 1건**을 고른다.
+   - DB에서 그 공연의 `name`을 바꾸고 컬렉션 행을 지운다.
+   - `KOPIS_SYNC_CRON='0 */2 * * * *' ./gradlew bootRun --args='--spring.profiles.active=local,dev'`로 cron을 가까운 시각으로 덮어써 띄운다(`--args`는 공백으로 인자를 나누므로 cron은 환경변수로 넘긴다). 첫 실행의 결과 로그를 확인한 뒤 Ctrl+C.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] `local` 프로필만으로 띄우면 스케줄러 빈이 없고 KOPIS를 호출하지 않는다.
+- [ ] `local,dev`로 띄우면 시작 로그에 dev 프로필이 표시되고, 설정한 시각에 동기화가 시작된다.
+- [ ] 결과 상태가 `SUCCESS`이고(아니면 사유 확인), 중단 로그가 없다.
+- [ ] 조회 범위가 오늘-30 ~ 오늘+89로 4개 구간에 나뉘어 호출된다(로그).
+- [ ] 골라둔 공연의 `name`과 컬렉션이 KOPIS 값으로 복구되고, `updated_at`이 갱신됐다.
+- [ ] 로컬 DB에 없던 범위의 공연만 insert됐다(실행 전후 건수 비교).
+- [ ] 조각 재검증 로그에서 `오늘 조각 대상 = 앞 단계에서 제외 + 조각 갱신 + 조각 실패`가 성립하고, 조각 실패가 0건이다. 즉 오늘 조각 대상 중 앞 단계에서 처리하지 않은 공연이 모두 처리됐다.
+- [ ] 첫 실행의 범위 밖 재검증 대상 건수가 소수다. 많다면 "기간이 겹친다"의 판단이 KOPIS 목록 기준과 다르다는 뜻이므로 조회 조건을 고친다.
+- [ ] 실행 시간이 한도(110분)보다 충분히 짧다(로그의 시작·종료 시각).
+- [ ] 코드 확인: 기본 cron `0 0 4 * * *`, `zone = "Asia/Seoul"`, dev yml은 `0 0 6 * * *`, 실행 시간 한도 110분.
+- [ ] `./gradlew build` 통과.
+
+## 6단계. 로그 정리와 문서
+
+**목표:** 서버에서 도는 코드답게 로그를 정리하고, 팀원이 동작을 알 수 있게 문서화한다.
+
+**변경 파일:** `KopisPerformanceSyncService`, `KopisTheatreSyncService`, `KopisApiThrottle`, `docs/kopis-import-guide.md`
+
+**할 일**
+
+1. 세 클래스의 `System.out.printf`를 `@Slf4j` 로그(`log.info`/`log.warn`/`log.error`)로 바꾼다. 문구는 유지해 기존 가이드의 로그 설명이 그대로 통하게 한다.
+2. `docs/kopis-import-guide.md`에 "개발·운영 서버 매일 동기화" 절을 추가한다: 실행 조건(dev·prod), 시각(prod 04:00·dev 06:00, `kopis.sync.cron`), 범위, 변경분 갱신·요일별 조각 재검증·범위 밖 재검증, 복구 보장 범위, 결과 상태의 뜻, 실행 시간 한도(새 작업을 시작하지 않는 한도이며 종료 시각·실행 겹침은 보장하지 않음), 빈 DB의 첫 실행은 전체 insert라 오래 걸림.
+3. DB 테스트 규칙을 문서에 남긴다(가이드 또는 README): DB에 붙는 테스트는 `@ActiveProfiles({"local", "test"})`로 테스트 전용 DB·계정(`findtheatre_test`)만 쓴다, 준비 스크립트 실행 방법(기존 볼륨에도 적용, 여러 번 실행해도 안전, 기존 계정·DB의 권한이 기대와 다르면 멈추며 이때 확인할 것), 접속 환경변수(`DB_HOST`, `DB_PORT`, `TEST_DB_NAME`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`), 두 겹 보호(계정 권한이 실제 보호, DB 이름 확인은 보조), 같은 PostgreSQL을 공유할 때는 사람마다 테스트 DB 이름을 나눌 것.
+
+**진행 상황:** 미착수
+
+**확인 체크리스트**
+
+- [ ] KOPIS 관련 코드에 `System.out`이 남아 있지 않다.
+- [ ] 결과 상태별 로그 레벨이 계획과 같다.
+- [ ] 로그 문구가 가이드 문서의 설명과 일치한다.
+- [ ] 가이드에 로컬 적재(`kopis-import`)와 서버 매일 동기화가 구분돼 설명돼 있다.
+- [ ] DB 테스트 규칙(테스트 프로필, 테스트 전용 DB·계정, 준비 스크립트 실행 방법, 접속 환경변수, 두 겹 보호, 공유 시 이름 분리)이 문서에 있다.
+- [ ] `./gradlew build` 통과.
+
+---
+
+## 범위 밖
+
+- KOPIS에서 사라지거나 취소된 공연 삭제(재검증에서 상세가 없으면 로그만 남김)
+- 기존 극장 정보(주소 등) 주기적 갱신
+- 실패 알림(Slack 등) — 지금은 로그만
+- 관리자용 수동 실행 API
+- CI의 테스트 DB 구성 — CI를 도입할 때 Testcontainers나 CI 전용 PostgreSQL 서비스로 따로 정한다. 로컬과 같은 방식일 필요는 없다(로컬은 각자 쓰는 PostgreSQL에 테스트 DB를 두는 지금 방식을 유지한다. Testcontainers는 Docker API와 컨테이너의 임의 포트에 모두 접근할 수 있어야 해서, Docker를 다른 기기에서 돌리는 환경에서는 추가 설정이 필요하다).
