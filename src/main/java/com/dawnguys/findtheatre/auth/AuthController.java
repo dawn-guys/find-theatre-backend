@@ -11,7 +11,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,35 +26,15 @@ public class AuthController {
 
 	private final AuthService authService;
 
-	// 리버스 프록시/로드밸런서 뒤에 배포되면 request.getRemoteAddr()는 프록시 자신의 주소를
-	// 반환해서, IP 기반 로그인 잠금이 사실상 모든 요청을 "같은 IP"로 취급하게 되어 무력화된다.
-	// X-Forwarded-For를 신뢰할지는 실제로 그런 프록시 뒤에 있을 때만 켜야 한다 - 직접 노출된
-	// 서버에서 이 헤더를 그냥 믿으면, 클라이언트가 헤더 값을 마음대로 조작해 매 요청마다
-	// 다른 IP인 척하며 로그인 잠금을 우회할 수 있다. 기본값은 false(직접 노출 기준).
-	@Value("${app.security.trust-forwarded-header:false}")
-	private boolean trustForwardedHeader;
-
 	@Operation(summary = "로그인")
 	@PostMapping("/login")
 	public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request,
 			HttpServletRequest httpRequest) {
-		String clientIp = resolveClientIp(httpRequest);
-		return ResponseEntity.ok(authService.login(request, clientIp));
-	}
-
-	private String resolveClientIp(HttpServletRequest request) {
-		if (trustForwardedHeader) {
-			String forwardedFor = request.getHeader("X-Forwarded-For");
-			if (forwardedFor != null && !forwardedFor.isBlank()) {
-				// 리버스 프록시(Nginx 등)는 원래 헤더 값 뒤에 자신이 실제로 연결받은
-				// 주소(클라이언트가 조작할 수 없는 값)를 덧붙인다. 그래서 헤더 안에서
-				// "맨 앞" 값은 클라이언트가 마음대로 써넣을 수 있는 반면, "맨 뒤" 값은
-				// 우리 프록시가 직접 확인한 접속 주소라 믿을 수 있다.
-				String[] parts = forwardedFor.split(",");
-				return parts[parts.length - 1].trim();
-			}
-		}
-		return request.getRemoteAddr();
+		// 클라이언트 IP 추출은 애플리케이션 코드가 아니라 server.tomcat.remoteip
+		// 설정(RemoteIpValve)에 위임한다. 신뢰하는 프록시 대역(internal-proxies)에서
+		// 온 요청만 X-Forwarded-For를 반영해 getRemoteAddr()를 실제 클라이언트 IP로
+		// 바꿔주기 때문에, 여기서는 항상 getRemoteAddr()만 쓰면 된다.
+		return ResponseEntity.ok(authService.login(request, httpRequest.getRemoteAddr()));
 	}
 
 	@Operation(summary = "토큰 재발급")
