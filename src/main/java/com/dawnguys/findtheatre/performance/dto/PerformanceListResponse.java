@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.performance.dto;
 
 import com.dawnguys.findtheatre.performance.Performance;
+import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import java.time.LocalDate;
 
 public record PerformanceListResponse(
@@ -8,17 +9,24 @@ public record PerformanceListResponse(
         String name,
         String posterUrl,
         String genre,
-        String state,
+        PerformanceStatus state,
         LocalDate startDate,
-        LocalDate endDate) {
+        LocalDate endDate,
+        boolean openRun) {
     public static PerformanceListResponse from(Performance performance) {
+        boolean openRun = Boolean.TRUE.equals(performance.getOpenRun());
         return new PerformanceListResponse(
                 performance.getId(),
                 performance.getName(),
                 performance.getPosterUrl(),
                 performance.getGenre(),
-                performance.getState(),
+                PerformanceStatus.of(
+                        performance.getStartDate(),
+                        performance.getEndDate(),
+                        openRun,
+                        PerformanceStatus.today()),
                 performance.getStartDate(),
-                performance.getEndDate());
+                performance.getEndDate(),
+                openRun);
     }
 }
