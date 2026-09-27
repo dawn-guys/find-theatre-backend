@@ -20,5 +20,5 @@ WORKDIR /app
 COPY --from=build /workspace/app.jar app.jar
 USER app
 EXPOSE 8080
-# 힙은 컨테이너 메모리 한도(Compose mem_limit)의 비율로 잡는다.
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
+# 힙은 컨테이너 메모리 한도(Compose mem_limit)의 비율로 잡는다. 힙 밖 메모리(메타스페이스·스레드 등)를 위해 40%를 남긴다.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/app.jar"]

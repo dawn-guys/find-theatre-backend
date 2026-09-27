@@ -1,0 +1,7 @@
+# HTTPS 리버스 프록시. 인증서는 Let's Encrypt에서 자동으로 발급·갱신하고, http는 https로 넘긴다.
+# 도메인은 서버 환경 파일의 APP_DOMAIN(예: showmoa-dev.duckdns.org)으로 받는다.
+# Caddy는 X-Forwarded-For(실제 접속 IP)·X-Forwarded-Proto(https)를 붙여 넘기고, 앱은 TRUSTED_PROXY_CIDR로 Caddy만 신뢰한다.
+
+{$APP_DOMAIN} {
+	reverse_proxy app:8080
+}

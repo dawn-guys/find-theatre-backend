@@ -101,12 +101,33 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **확인 체크리스트**
 
-- [ ] 병합 결과(`config`)에서 `postgres`·`redis`의 `ports`는 `host_ip: 127.0.0.1`뿐이고, `app`에는 `ports`가 없으며, 호스트에 공개되는 포트는 `caddy`의 80·443뿐이다.
-- [ ] `app`의 `SPRING_PROFILES_ACTIVE`가 `dev`이고, 비밀값은 커밋된 파일에 없다.
-- [ ] 로컬에서 전체를 띄우고 Caddy(로컬은 자체 인증서)를 거쳐 `/v3/api-docs`가 응답한다.
-- [ ] Caddy를 거친 `/oauth2/authorization/google` 응답의 `redirect_uri`가 `https://`로 시작한다.
-- [ ] 신뢰 패턴을 명시적으로 `^$`로 바꾸면 `redirect_uri`가 `http://`가 된다. Compose 파일에서는 `$`를 `$$`로 적어야 하므로, `config` 출력에서 앱에 전달되는 값이 정확히 `^$`인지 먼저 확인한다.
-- [ ] 앱 로그에 남는 클라이언트 IP가 Caddy IP가 아니라 실제 접속 IP다.
+- [x] 병합 결과(`config`)에서 `postgres`·`redis`의 `ports`는 `host_ip: 127.0.0.1`뿐이고, `app`에는 `ports`가 없으며, 호스트에 공개되는 포트는 `caddy`의 80·443뿐이다.
+- [x] `app`의 `SPRING_PROFILES_ACTIVE`가 `dev`이고, 비밀값은 커밋된 파일에 없다.
+- [x] 로컬에서 전체를 띄우고 Caddy(로컬은 자체 인증서)를 거쳐 `/v3/api-docs`가 응답한다.
+- [x] Caddy를 거친 `/oauth2/authorization/google` 응답의 `redirect_uri`가 `https://`로 시작한다.
+- [x] 신뢰 패턴을 명시적으로 `^$`로 바꾸면 `redirect_uri`가 `http://`가 된다. Compose 파일에는 `'^$$'`로 적는다. `config` 출력은 `$`를 다시 이스케이프해 `^$$`로 보여 주므로, 실제 값은 컨테이너 안(`docker exec ... sh -c 'echo $TRUSTED_PROXY_CIDR'`)에서 `^$`인지 확인한다.
+- [x] 앱이 인식한 클라이언트 IP가 Caddy IP가 아니라 실제 접속 IP다. 로그인 실패 기록 키 `login-attempt:ip:<이메일>:<IP>`로 확인한다.
+
+**결과 (2026-09-27, 로컬 x86 Docker)**
+
+로컬 검증은 서버와 같은 두 Compose 파일에 개인 검증용 override를 하나 더 얹어, 별도 프로젝트(`-p ft-stage2`)로 실행했다. 이 override는 저장소에 넣지 않았다. 기존 로컬 컨테이너와 겹치지 않게 컨테이너 이름과 Caddy 포트만 바꾸고, Docker가 원격이라 바인드 마운트가 안 되므로 Caddyfile을 내용으로 넣었다. 빈 DB에는 3단계와 같은 명령으로 `000_schema.sql`을 적용했다.
+
+- 병합 결과: `caddy` `0.0.0.0:80`·`0.0.0.0:443`, `postgres`·`redis` `127.0.0.1`만, `app` 포트 없음, `mem_limit` 1g, 모든 서비스 `restart: unless-stopped`.
+- Caddy 경유(외부 사용자 역할의 컨테이너 `172.30.0.50`에서 요청):
+  - `https://.../v3/api-docs` 200
+  - `http://`는 308로 `https://`에 넘어간다
+  - OAuth `redirect_uri=https://localhost/login/oauth2/code/google`
+- 클라이언트 IP: `X-Forwarded-For: 1.2.3.4`를 위조해 보내도 앱은 실제 접속 IP `172.30.0.50`을 기록했다. Caddy는 들어오는 `X-Forwarded-For`를 믿지 않고 새로 쓴다.
+- 부정 테스트(`^$`): `redirect_uri=http://...`, 기록된 IP는 Caddy의 `172.30.0.10`. 되돌린 뒤 정상으로 돌아왔다.
+- 메모리(시작 직후): 앱 386MiB / 1GiB, PostGIS 83MiB, Valkey 5MiB, Caddy 14MiB. 합계 약 490MiB.
+
+**1단계와 달라진 점·알게 된 것**
+
+- **힙 비율을 75%에서 60%로 낮췄다**(`Dockerfile`). `mem_limit`을 1g로 정하면 최대 힙은 616MB가 되고, 힙 밖 메모리를 위해 약 400MB가 남는다. 동기화 중 사용량은 5단계에서 재고 조정한다.
+- **Compose 변수 치환은 셸 환경변수를 `--env-file`보다 우선한다.** 셸에 `DB_PASSWORD`가 있는 상태로 새 DB 볼륨을 만들었더니, DB는 셸 값으로 초기화되고 앱은 환경 파일 값을 받아 인증에 실패했다. 서버에서는 `sudo deploy/compose.sh`로 실행해 피한다(`sudo`는 환경변수를 초기화한다). `configuration.md` 트러블슈팅에 적었다.
+- `deploy/compose.sh`는 프로젝트 이름을 `findtheatre`로 고정한다. 고정하지 않으면 clone한 폴더 이름(예: `repo`)이 볼륨·네트워크 이름이 된다.
+- `.gitattributes`에 `*.sh text eol=lf`를 추가했다. Windows에서 체크아웃해도 스크립트 줄바꿈이 깨지지 않게 하기 위해서다.
+- Caddy 이미지는 `caddy:2.11.4`로 고정했다.
 
 ## 3단계. 서버 준비와 DB·캐시 기동
 
@@ -211,4 +232,4 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 ## 진행 상황
 
-**상태: 1단계 완료(2026-09-27), 2단계 준비 중.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.
+**상태: 2단계 완료(2026-09-27). 3단계는 GCP 준비(고정 IP, DuckDNS, 방화벽, Docker) 후 진행한다.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.
