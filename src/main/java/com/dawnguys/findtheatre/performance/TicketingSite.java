@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.performance;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -15,6 +16,7 @@ public class TicketingSite {
 
     private String name;
 
+    @Column(columnDefinition = "TEXT") // 예매처 URL은 쿼리 문자열이 붙어 255자를 넘기도 한다(예: PF300163, 322자).
     private String url;
 
     @Builder

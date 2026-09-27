@@ -39,6 +39,7 @@ public class Theatre extends BaseEntity {
 
     private String telno;
 
+    @Column(columnDefinition = "TEXT") // KOPIS의 극장 웹사이트는 직접 입력한 주소라 길이를 예측할 수 없다.
     private String websiteUrl;
 
     @Builder
