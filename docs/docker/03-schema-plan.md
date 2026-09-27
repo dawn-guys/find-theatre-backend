@@ -32,12 +32,22 @@
 
 ## 진행 상황
 
-**상태: 미착수.** 01 이후 02와 병행할 수 있다.
+**상태: 완료(2026-09-27, 브랜치 `chore/server-schema-script`).** `main` 36d3baa(KOPIS 매일 동기화 #41, URL 컬럼 `text` 확장 #44 포함)의 엔티티에서 뽑았다.
+
+**계획과 달라진 점**
+
+- **임시 컨테이너 대신 기존 PostGIS 컨테이너 안의 빈 임시 DB를 썼다.** Docker를 다른 기기에서 돌리는 환경이라, 새 컨테이너의 포트는 따로 터널을 열어야 했다. 같은 이미지·버전의 빈 DB라 "오래 쓴 DB에서 뽑지 않는다"는 원칙은 그대로이고, 기존 `findtheatre` DB는 건드리지 않았다. 확인이 끝난 뒤 임시 DB와 임시 계정은 모두 지웠다.
+- **덤프를 손으로 고친 곳이 있다**(파일 첫머리에 적음). PostGIS 확장 생성 추가, 덤프마다 바뀌는 `\restrict` 줄과 PostgreSQL 17+ 전용 `transaction_timeout` 설정 제거, 그리고 `wishlists`의 두 외래키에 `ON DELETE CASCADE` 추가.
+
+**확인하며 알게 된 것**
+
+- **찜 외래키의 `ON DELETE CASCADE`가 엔티티에는 없다.** `wishlists.sql`에는 있고, 회원 탈퇴(`UserService.deleteUser`)는 찜을 따로 지우지 않고 사용자를 삭제하므로 이 설정에 기대고 있다. 엔티티에서 그대로 뽑으면 빠져서, 찜이 있는 사용자는 탈퇴할 때 외래키 오류가 난다. 그래서 `000_schema.sql`은 `wishlists.sql`에 맞췄다. 엔티티(`Wishlist`)에 `@OnDelete`를 붙이는 근본 해결과, `ddl-auto`로 테이블을 만든 로컬 DB의 같은 문제는 찜 담당과 따로 정한다.
+- **`ddl-auto: validate`가 잡지 않는 차이가 많다.** 컬럼 길이, 외래키의 `ON DELETE`, PostGIS 확장이 빠져도 앱은 정상으로 뜬다. 확장이 없는 DB에서는 지도 API가 `type "geography" does not exist`로 500을 냈다. `docs/sql/README.md`에 확인 쿼리를 적었다.
 
 ## 확인 체크리스트
 
-- [ ] 새 볼륨에서 `000_schema.sql`을 적용한 뒤 앱을 `ddl-auto: validate`로 띄우면 오류 없이 시작된다.
-- [ ] 스크립트에 PostGIS 확장 생성이 포함돼 있고, PostGIS를 쓰는 API가 동작한다.
-- [ ] 스크립트에 소유자·권한 구문이 없어 다른 DB 계정으로도 적용된다.
-- [ ] 일부러 오류를 넣은 스크립트를 적용 명령으로 실행하면, 종료 코드가 0이 아니고 DB에 아무 변경도 남지 않는다.
-- [ ] 엔티티를 바꾸는 PR에는 번호 붙인 스크립트를 함께 넣는다는 규칙이 PR 템플릿이나 `docs/sql/README.md`에 있다.
+- [x] 새 볼륨에서 `000_schema.sql`을 적용한 뒤 앱을 `ddl-auto: validate`로 띄우면 오류 없이 시작된다. (빈 DB에 적용, 종료 코드 0. 테이블 6개와 PostGIS 3.6.4)
+- [x] 스크립트에 PostGIS 확장 생성이 포함돼 있고, PostGIS를 쓰는 API가 동작한다. (`GET /api/theatres`에 사용자 위치를 넘겨 `ST_Distance` 정렬 쿼리 실행, HTTP 200. 확장 줄만 뺀 스크립트로는 같은 호출이 500)
+- [x] 스크립트에 소유자·권한 구문이 없어 다른 DB 계정으로도 적용된다. (superuser가 아닌 계정 소유 DB에 적용, 종료 코드 0, 테이블 6개 모두 그 계정 소유. PostGIS 확장은 관리자가 먼저 만들어 둠)
+- [x] 일부러 오류를 넣은 스크립트를 적용 명령으로 실행하면, 종료 코드가 0이 아니고 DB에 아무 변경도 남지 않는다. (맨 끝에 `SELECT 1/0` 추가, 종료 코드 3, 테이블 0개·PostGIS 확장도 롤백. 테이블이 이미 있는 DB에 다시 적용해도 첫 문장에서 멈추고 롤백)
+- [x] 엔티티를 바꾸는 PR에는 번호 붙인 스크립트를 함께 넣는다는 규칙이 PR 템플릿이나 `docs/sql/README.md`에 있다. (`docs/sql/README.md`)
