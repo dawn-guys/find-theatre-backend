@@ -27,11 +27,11 @@ public class UserService {
 
         @Transactional
         public UserResponse signup(SignupRequest request) {
-                emailVerificationService.checkVerified(request.email());
-
                 if (userRepository.findByEmail(request.email()).isPresent()) {
                         throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
                 }
+
+                emailVerificationService.checkVerified(request.email());
 
                 String encodedPassword = passwordEncoder.encode(request.password());
                 User user = new User(request.email(), encodedPassword);
