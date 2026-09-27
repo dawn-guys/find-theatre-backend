@@ -2,93 +2,199 @@
 
 ## 목표
 
-팀이 함께 쓰는 개발 서버에 앱을 jar로 띄우고, DB·캐시는 같은 서버에서 Docker로 실행한다. 도메인 없이 서버 IP로 운영한다. 여기서 만든 절차를 `server-deploy-guide.md`로 정리하고 운영 서버(05)에서 재사용한다.
+GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모두 컨테이너로 띄워 Compose 하나로 관리하고, `https://showmoa-dev.duckdns.org`로 접속한다. 여기서 만든 절차를 `server-deploy-guide.md`로 정리하고, 운영 서버(05)에서 다시 쓴다.
 
-**전제:** 01(설정 구조), 02(Compose 기본 파일), 03(스키마 스크립트) 완료.
+**전제:** 01(설정 구조), 02(Compose 기본 파일), 03(스키마 스크립트, PR #45) 완료.
 
-**변경 파일:** `docker-compose.server.yml`(신규, 서버용 override), `deploy/findtheatre.service`(신규, systemd 유닛 예시), `docs/docker/server-deploy-guide.md`(신규).
+**변경 파일:** `Dockerfile`, `.dockerignore`, `docker-compose.server.yml`, `deploy/Caddyfile`, `deploy/` 아래 서버 스크립트, `docs/docker/server-deploy-guide.md`(모두 신규), `docs/docker/README.md`, `docs/docker/configuration.md`, `docs/sql/README.md`(적용 기록), `docs/kopis-daily-sync-plan.md`(배포 후 확인 기록).
 
-## 0. 서버 선택 (2026-09 기준, 조건은 가입 시 다시 확인)
+## 확정된 결정 (2026-09-27)
 
-**추천: Oracle Cloud Always Free의 Ampere A1(ARM).** 무료이고, 2026-06 이후 한도(2 OCPU / 12GB)로도 앱·PostGIS·Valkey를 한 서버에 띄우기에 충분하다. 개발 데이터는 다시 만들 수 있으므로 아래 제약을 감수할 수 있다.
+처음 계획(Oracle ARM 서버, jar와 systemd, 도메인 없음)에서 바뀐 결정이다.
 
-- **메모리:** 한 서버에 앱·PostGIS·Valkey를 함께 띄우려면 2GB 이상이 필요하다. 무료 1GB 서버(Oracle AMD micro 등)는 부적합하다.
-- **ARM 대응:** 로컬에서 쓰는 `postgis/postgis:18-3.6`은 amd64 전용이다. ARM 서버에서는 `imresamu/postgis:18-3.6`(PostGIS 공식 이미지 관리자의 다중 아키텍처 이미지, arm64는 실험 단계)을 쓴다. `docker-compose.server.yml`에서 `image`와 `platform: linux/arm64`만 바꾸면 로컬과 같은 PostgreSQL 18·PostGIS 3.6 버전과 같은 Compose 절차를 유지할 수 있다. 개발 데이터는 다시 만들 수 있으므로 실험 단계 이미지를 감수한다.
-  - 이 이미지로 PostGIS 기능이 동작하지 않으면, DB만 따로 직접 설치하지 않고 아래 x86 대안으로 옮긴다. 개발 서버의 DB 절차는 Docker 하나로 유지한다(직접 설치는 운영 DB 선택지로만 05에서 다룬다).
-- **유휴 회수:** 7일 동안 CPU(95번째 백분위)·네트워크·메모리 사용률이 모두 20% 미만이면 Oracle이 인스턴스를 회수할 수 있다. 계정을 사용량 기반 결제(Pay As You Go)로 전환하는 대응이 알려져 있으나 가입 시 조건을 확인한다.
-- **정책 변경:** 2026-06 한도가 예고 없이 절반으로 줄었다. 무료 조건이 바뀌어도 옮길 수 있도록 서버 준비 절차를 `server-deploy-guide.md`에 재현 가능하게 남긴다.
-- **대안:** 제약을 피하려면 서울 리전 저가 x86 VM(2GB 이상)을 쓴다. 이 경우 로컬과 같은 이미지를 그대로 쓴다.
+| 항목 | 결정 | 이유 |
+| --- | --- | --- |
+| 서버 | GCP e2-medium(x86, 메모리 4GB, 스왑 2GB), Ubuntu 24.04, 시간대 KST. Docker만 설치한다 | x86이라 로컬과 같은 `postgis/postgis:18-3.6` 이미지를 그대로 쓴다. ARM 대응(`imresamu/postgis`)은 필요 없다 |
+| 앱 실행 | **컨테이너.** 처음 결정(jar + systemd)을 바꾼다 | 서버에 Java를 따로 설치하지 않고, 앱·DB·캐시·프록시를 Compose 하나로 시작·중지·재시작한다. 재부팅 후 자동 시작도 `restart` 정책으로 처리한다 |
+| 이미지 빌드 | 서버에서 저장소를 받아 빌드한다(`docker compose build`). 레지스트리는 쓰지 않는다 | 가장 단순하다. Apple Silicon Mac에서 빌드하면 arm64 이미지가 나와 서버와 맞지 않는 문제도 피한다. 빌드가 서버 메모리에 부담이 되면 CI에서 빌드해 레지스트리(GHCR)에서 받는 방식으로 바꾼다 |
+| 환경 범위 | **dev만 먼저 올린다.** prod를 같은 VM에 둘지는 5단계에서 실제 메모리 사용량을 보고 정한다 | 4GB에 앱·DB·캐시 두 벌은 여유가 적고, dev 문제가 prod에 영향을 줄 수 있다 |
+| 도메인·HTTPS | DuckDNS `showmoa-dev.duckdns.org`(prod는 `showmoa.duckdns.org`) + **Caddy**가 Let's Encrypt 인증서를 자동으로 발급·갱신한다 | HTTPS가 있어야 구글 로그인을 개발 서버에서 테스트할 수 있다. Caddy는 설정 몇 줄로 인증서까지 처리한다 |
+| 공개 포트 | 외부에는 22(SSH)·80·443만 연다. 앱(8080)은 호스트에 공개하지 않고 Caddy만 컨테이너 네트워크로 접근한다. DB·캐시는 02대로 `127.0.0.1`에만 바인딩한다 | Docker가 공개한 포트는 호스트 방화벽(ufw)을 우회하므로, 공개하지 않는 것이 실제 차단 수단이다 |
+| 설정 주입 | 비밀값은 서버 환경 파일 `/etc/findtheatre/app.env` 하나에 둔다(root 소유, 권한 `600`). 프로필(`dev`), 컨테이너 주소(`DB_HOST=postgres` 등), 시간대처럼 서버 구성에 따라 정해지는 값은 `docker-compose.server.yml`에 커밋한다 | Compose와 앱이 같은 파일을 읽어 비밀번호가 어긋나지 않는다. 프로필을 파일에 고정해 누락을 막는다 |
+| 시간대 | 앱 컨테이너에 `TZ=Asia/Seoul` | 컨테이너는 호스트가 KST여도 기본이 UTC다. `createdAt`·`updatedAt`이 JVM 기본 시간대를 따르므로 로컬과 맞춘다 |
+| 첫 데이터 | 이미 채워진 로컬 Docker DB에서 공연·극장 4개 테이블의 데이터만 복사한다(`docs/kopis-daily-sync-plan.md` 후속 과제 7) | 빈 DB는 매일 동기화로 다 채우는 데 이틀쯤 걸린다 |
+| 백업 | 팀 결정 전까지 매일 `pg_dump`로 서버 안에 7일분을 보관한다 | 계정·찜 데이터는 KOPIS 동기화로 복구되지 않는다 |
 
-참고: [Oracle Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), [A1 한도 축소 보도(InfoQ)](https://www.infoq.com/news/2026/07/oracle-cloud-free-tier-limits/), [imresamu/postgis](https://hub.docker.com/r/imresamu/postgis)
+## 미정
 
-## 1. 서버 준비
+| 항목 | 필요한 곳 | 결정할 사람 |
+| --- | --- | --- |
+| 개발 서버용 프론트 주소(`APP_CORS_ALLOWED_ORIGINS`, `APP_OAUTH2_REDIRECT_URI`) | 3단계 환경 파일(정해지지 않았으면 임시값), 5단계 로그인 확인 | 프론트 담당 |
+| 개발 서버 백업을 생략해도 되는지 | 6단계 | 팀 |
+| 서버 SSH 접근 인원과 배포 담당 | 6단계 가이드 | 팀 |
 
-1. Java 21 런타임과 Docker(Compose 플러그인 포함)를 설치한다.
-   - **시간대:** `BaseEntity`의 `createdAt`·`updatedAt`은 JVM 기본 시간대를 따른다. 클라우드 서버는 보통 UTC라 로컬과 9시간 차이로 저장된다(공연 날짜 계산은 코드에 `Asia/Seoul`로 고정돼 있어 영향 없음). systemd 유닛에 `Environment=TZ=Asia/Seoul`을 둘지 팀이 결정한다.
-2. 앱 전용 OS 계정을 만든다. 앱은 root로 실행하지 않는다.
-3. 방화벽은 SSH(22)와 앱 포트(8080 또는 앞단 프록시 포트)만 연다.
-   - **Docker가 공개한 포트는 iptables를 직접 조작해 ufw 등 호스트 방화벽 규칙을 우회한다.** 방화벽만으로 DB·캐시 포트를 막을 수 없으므로, 02의 `127.0.0.1` 바인딩이 실제 차단 수단이다. 클라우드 보안 그룹에서도 5432·6379를 열지 않는다.
-4. SSH는 키 인증만 허용하고 접근자를 필요한 사람으로 제한한다.
-5. **환경 파일을 만든다.** 2절의 Compose와 3절의 앱이 모두 이 파일을 읽으므로 둘보다 먼저 준비한다.
-   - 경로 `/etc/findtheatre/app.env`, 소유자 root, 그룹은 2번의 앱 계정, 권한 `640`. 홈 디렉터리나 저장소 경로에 두지 않는다.
-   - 01의 변수를 모두 넣는다. `DB_HOST=localhost`, `REDIS_PASSWORD` 등 서버 값을 쓴다.
-   - JWT 비밀키와 DB·Valkey 비밀번호는 로컬·운영과 다른 값을 쓴다. Compose도 읽으므로 `configuration.md`의 작성 규칙을 지키고, 비밀번호는 영문·숫자·`-`·`_`로만 만든다.
-   - 원본 값은 저장소 밖(팀 비밀번호 관리 도구 등)에만 보관한다.
-6. Compose 파일을 서버의 고정 경로에 둔다(예: 저장소를 `/opt/findtheatre/repo`에 clone). 이 경로에는 `.env`를 만들지 않는다.
+## 진행 방식
 
-## 2. DB·캐시 (서버 Docker)
+- 단계마다 확인 체크리스트를 채우고 다음 단계로 넘어간다.
+- 1·2단계는 로컬에서 확인한다. 3단계부터는 서버 작업자가 명령을 실행하고, 결과를 이 문서의 "진행 상황"에 기록한다.
+- VM 생성, 방화벽, 고정 IP, DuckDNS 레코드처럼 GCP 콘솔에서 하는 준비는 3단계 전제로 둔다.
 
-1. 기본 `docker-compose.yml`에 `docker-compose.server.yml`을 덧씌워 쓴다.
-   - 포트 바인딩(`127.0.0.1`)과 Valkey 비밀번호·healthcheck는 기본 파일(02)에 이미 있으므로 override에서 다시 정의하지 않는다. 특히 `ports`를 override에 추가하면 목록이 합쳐져 의도하지 않은 바인딩이 생길 수 있다. 바꿔야 한다면 `ports: !override`로 목록 전체를 교체한다.
-   - override에는 서버에만 필요한 `restart: unless-stopped` 등을 둔다. ARM 서버라면 0번의 PostGIS 이미지 교체도 여기서 한다.
-   - **Compose도 앱과 같은 환경 파일을 읽는다.** DB·Valkey 비밀번호를 두 파일에 나눠 두면 한쪽만 바꿨을 때 재시작 후 연결이 끊기므로, 1절 5번의 `/etc/findtheatre/app.env` 하나만 둔다. Compose는 `--env-file /etc/findtheatre/app.env`를 붙여 1절 6번의 경로에서 실행한다(`sudo` 사용). 서버에서 쓰는 Compose 명령은 모두 `sudo docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml ...` 형태이며(이 문서에서는 줄여서 "서버 Compose 명령"), 가이드에 이 명령을 감싼 스크립트를 둔다. `--env-file`을 빠뜨리면 필수 `DB_*` 값이 없어 실패한다.
-2. 실행 전 병합 결과를 확인한다: `sudo docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml config`. 각 서비스의 `ports`에 `host_ip: 127.0.0.1` 항목만 있어야 한다. 출력에 비밀번호가 포함되므로 공유하지 않는다.
-3. 실행한다: `sudo docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml up -d`.
-4. 새 볼륨에 03의 `000_schema.sql`을 03의 적용 명령(`ON_ERROR_STOP`, `--single-transaction`)으로 적용한다.
-5. **백업은 팀 결정 사항이다.** 공연·극장 데이터는 KOPIS 매일 동기화가 다시 채운다(빈 DB 기준 이틀쯤. 첫 서버는 로컬 Docker DB에서 복사하기로 함, `docs/kopis-daily-sync-plan.md` 후속 과제 7). 테스트 계정·찜·수작업 데이터는 복구되지 않는다.
-   - 이 데이터를 모두 버려도 된다는 팀 결정이 있으면 정기 백업을 생략한다.
-   - 결정 전까지는 매일 `pg_dump`를 실행해 서버 안의 별도 경로에 며칠분 보관하는 간단한 백업을 기본으로 둔다.
+## 1단계. 앱 이미지
 
-## 3. 앱 실행 (jar + systemd)
+**목표:** 저장소만으로 앱 이미지를 빌드하고, 그 이미지가 `dev` 프로필로 로컬 DB에 붙어 정상 시작한다.
 
-1. 빌드: `./gradlew bootJar`로 만든 jar를 서버의 고정 경로(예: `/opt/findtheatre/app.jar`)에 복사한다.
-2. systemd 유닛:
-   - `EnvironmentFile=/etc/findtheatre/app.env`(1절 5번에서 만든 파일)
-   - `ExecStart=/usr/bin/java -jar /opt/findtheatre/app.jar --spring.profiles.active=dev`. 프로필은 환경 파일이 아니라 유닛에 직접 적어 누락을 막는다(01의 4번).
-   - 앱 계정으로 실행, `Restart=on-failure`
-   - 유닛 예시는 비밀값 없이 `deploy/`에 커밋한다.
-3. 배포 절차: jar 교체 → (스키마 변경이 있으면 백업 후 번호 스크립트 적용) → `systemctl restart` → 시작 로그에서 활성 프로필과 오류 확인.
-4. **비밀번호 교체 절차.** 환경 파일만 바꿔서는 교체되지 않는다.
-   - DB: `POSTGRES_PASSWORD`는 볼륨을 처음 만들 때만 적용된다. 먼저 DB 안에서 `ALTER USER <계정> PASSWORD '...'`로 바꾸고, 환경 파일의 `DB_PASSWORD`를 같은 값으로 고친 뒤 앱을 재시작한다.
-   - Valkey: 환경 파일의 `REDIS_PASSWORD`를 고치고 서버 Compose 명령의 `up -d`로 Valkey 컨테이너를 다시 만든 뒤 앱을 재시작한다.
-   - 끝나면 새 비밀번호로 DB·Valkey에 직접 접속되는지, 앱 로그에 인증 오류가 없는지 확인한다.
+**변경 파일:** `Dockerfile`, `.dockerignore`
 
-## 4. 도메인 없이 운영할 때의 제약
+**할 일**
 
-1. `APP_CORS_ALLOWED_ORIGINS`, `APP_OAUTH2_REDIRECT_URI`는 프론트가 뜨는 주소(IP·포트) 기준으로 넣는다.
-2. **구글 로그인은 개발 서버에서 테스트할 수 없다.** 구글은 localhost가 아닌 redirect URI에 IP 주소를 허용하지 않고 HTTPS를 요구한다. 개발 서버에서는 카카오 로그인만 확인하고, 구글은 도메인 확정 후 확인한다.
-3. 카카오 개발자 콘솔에 `http://<서버IP>:<포트>/login/oauth2/code/kakao`를 등록할 수 있는지(IP·HTTP 허용 여부) 확인한다.
-4. HTTP로만 통신하므로 개발 서버에는 실제 개인정보를 넣지 않는다.
-5. 도메인이 확정되면 할 일: HTTPS 적용, 구글·카카오 콘솔에 새 redirect URI 등록, CORS·OAuth 환경변수 교체.
-6. **선택지: 무료 도메인.** DuckDNS 같은 무료 서브도메인을 개발 서버에 붙이고 무료 인증서(Let's Encrypt)로 HTTPS를 적용하면, 운영 도메인이 정해지기 전에도 개발 서버에서 구글 로그인을 테스트할 수 있다. 앞단 리버스 프록시 설정이 추가로 필요하므로 도입 여부를 팀이 결정한다.
+1. 다단계 `Dockerfile`을 만든다.
+   - 빌드 단계: `eclipse-temurin:21-jdk`에서 `./gradlew bootJar`. 테스트는 DB가 필요하므로 이미지 빌드에서는 돌리지 않는다(`-x test`). Gradle 의존성 층을 소스와 분리해 소스만 바뀌면 의존성을 다시 받지 않게 한다.
+   - 실행 단계: `eclipse-temurin:21-jre`. jar만 복사하고 root가 아닌 계정으로 실행한다.
+   - 메모리: 컨테이너 한도에 맞춰 힙을 잡도록 `-XX:MaxRAMPercentage`를 쓴다(값은 2단계의 `mem_limit`과 함께 정한다).
+2. `.dockerignore`로 빌드 컨텍스트에서 `.env`, `.local/`, `build/`, `.gradle/`, `.git/`, IDE 파일, `src/main/resources/application-local.yml`을 뺀다. 비밀값과 개인 파일이 이미지에 들어가지 않게 한다.
+   - `application-local.yml`은 Git에서만 제외돼 있어 로컬 체크아웃에는 있다. 빌드 컨텍스트에 들어가면 jar 안(`BOOT-INF/classes`)에 포함된다. `dev` 프로필에서 읽히지 않아도 파일 자체가 배포된다.
+
+**확인 체크리스트**
+
+- [ ] x86 Docker에서 이미지가 빌드된다. 소스만 바꿔 다시 빌드하면 의존성 층이 캐시된다.
+- [ ] 이미지 안에 `.env`, `.local/`, `.git/`이 없다(`docker run --rm --entrypoint ls ...`로 확인).
+- [ ] `application-local.yml`이 있는 로컬 체크아웃에서 빌드해도 jar 안에 개인 설정 파일이 없다(JRE 이미지에는 `jar` 도구가 없으므로 `docker cp`로 jar를 꺼내 `jar tf`로 확인).
+- [ ] 컨테이너 프로세스가 root가 아니다.
+- [ ] 로컬 DB·Valkey에 붙여 `dev` 프로필로 띄우면 시작 로그에 `The following 1 profile is active: "dev"`와 `KOPIS 키 확인 완료`가 나오고, `ddl-auto: validate`로 오류 없이 시작한다.
+- [ ] 이미지 크기와 시작 직후 메모리 사용량을 기록했다.
+
+## 2단계. 서버 Compose와 Caddy
+
+**목표:** 서버에서 쓸 Compose 구성(기본 파일 + 서버 override)과 Caddy 설정을 저장소에 만들고, 병합 결과와 프록시 동작을 로컬에서 확인한다.
+
+**변경 파일:** `docker-compose.server.yml`, `deploy/Caddyfile`, `deploy/compose.sh`(서버 Compose 명령 래퍼), `docs/docker/configuration.md`, `application.yml`·`application-prod.yml`(주석만)
+
+**할 일**
+
+1. `docker-compose.server.yml`에 서버에만 필요한 것을 둔다.
+   - `app` 서비스: 1단계 이미지 빌드, `env_file: /etc/findtheatre/app.env`, `environment`로 `SPRING_PROFILES_ACTIVE=dev`·`DB_HOST=postgres`·`DB_PORT=5432`·`REDIS_HOST=redis`·`REDIS_PORT=6379`·`TZ=Asia/Seoul`·`TRUSTED_PROXY_CIDR`. `ports`는 두지 않는다. `postgres`·`redis`가 healthy가 된 뒤 시작한다. `mem_limit`을 둔다.
+   - `caddy` 서비스: `caddy` 공식 이미지, 80·443 공개, 인증서 볼륨(`caddy_data`)을 유지한다. 볼륨을 지우면 인증서를 다시 발급받아야 하고, Let's Encrypt 발급 횟수 제한에 걸릴 수 있다.
+   - 모든 서비스에 `restart: unless-stopped`.
+   - `postgres`·`redis`의 `ports`는 다시 정의하지 않는다. override에 `ports`를 쓰면 기본 파일의 목록과 합쳐져 의도하지 않은 바인딩이 생긴다.
+2. **프록시 신뢰 설정.** `application.yml`의 `server.tomcat.remoteip.internal-proxies`는 `TRUSTED_PROXY_CIDR`를 받는다.
+   - 변수를 지정하지 않으면 기본값 `^$`(어떤 주소와도 맞지 않는 정규식)가 적용돼, 앱이 `X-Forwarded-Proto`를 무시하고 자기 주소를 `http://`로 안다. 그러면 OAuth redirect URI가 `http://...`로 만들어져 구글 로그인이 실패한다.
+   - Compose 기본 네트워크의 대역을 고정하고 Caddy에 고정 IP를 준 뒤, 그 IP 하나만 신뢰한다(대역 전체를 신뢰하면 같은 네트워크의 다른 컨테이너가 헤더를 조작할 수 있다).
+   - 값은 CIDR로 쓴다(예: `172.30.0.10/32`). 이 프로젝트의 Tomcat(11.0.24)은 값에 `/`가 있으면 CIDR로, 없으면 정규식으로 해석한다. CIDR에는 `$`·`\`가 없어 Compose 변수 치환과 이스케이프 문제가 없다. `application.yml`의 주석도 이에 맞게 고친다.
+   - **빈 문자열은 쓰지 않는다.** "지정하지 않음"(기본값 `^$` 적용)과 "빈 문자열 지정"은 다르다. Tomcat 11.0.24 코드에서는 빈 문자열이 "신뢰하는 프록시 없음"으로 처리되지만, Spring Boot 문서는 빈 값을 "모든 프록시 신뢰"로 설명한다. 버전에 따라 달라질 수 있으므로, override에는 값을 직접 적고 비어 있을 수 있는 변수(`${VAR:-}`)로 받지 않는다.
+3. `deploy/Caddyfile`: 도메인을 받아 `app:8080`으로 넘긴다. 도메인은 환경 파일의 `APP_DOMAIN`으로 받는다.
+4. `deploy/compose.sh`: 서버 Compose 명령(`docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml ...`)을 감싼다. `--env-file`을 빠뜨리면 필수 `DB_*` 값이 없어 실패하므로 매번 손으로 치지 않게 한다.
+5. `configuration.md`에 서버에서 쓰는 변수(`APP_DOMAIN`)와 override가 정하는 값을 추가하고, systemd 기준 설명(값 주입 경로, 프로필 지정)을 컨테이너 기준으로 고친다. `application.yml`·`application-prod.yml`의 주석도 같이 고친다.
+
+**확인 체크리스트**
+
+- [ ] 병합 결과(`config`)에서 `postgres`·`redis`의 `ports`는 `host_ip: 127.0.0.1`뿐이고, `app`에는 `ports`가 없으며, 호스트에 공개되는 포트는 `caddy`의 80·443뿐이다.
+- [ ] `app`의 `SPRING_PROFILES_ACTIVE`가 `dev`이고, 비밀값은 커밋된 파일에 없다.
+- [ ] 로컬에서 전체를 띄우고 Caddy(로컬은 자체 인증서)를 거쳐 `/v3/api-docs`가 응답한다.
+- [ ] Caddy를 거친 `/oauth2/authorization/google` 응답의 `redirect_uri`가 `https://`로 시작한다.
+- [ ] 신뢰 패턴을 명시적으로 `^$`로 바꾸면 `redirect_uri`가 `http://`가 된다. Compose 파일에서는 `$`를 `$$`로 적어야 하므로, `config` 출력에서 앱에 전달되는 값이 정확히 `^$`인지 먼저 확인한다.
+- [ ] 앱 로그에 남는 클라이언트 IP가 Caddy IP가 아니라 실제 접속 IP다.
+
+## 3단계. 서버 준비와 DB·캐시 기동
+
+**전제(GCP 콘솔):** VM 생성, 고정 외부 IP 예약, DuckDNS `showmoa-dev`가 그 IP를 가리킴, 방화벽은 22·80·443만 허용, Docker(Compose 플러그인 포함) 설치. 고정 IP가 없으면 VM을 멈췄다 켤 때 IP가 바뀌어 도메인이 끊긴다.
+
+**목표:** 서버에 저장소와 환경 파일을 두고 DB·캐시를 띄워 `000_schema.sql`을 적용한다.
+
+**할 일**
+
+1. 저장소가 private이므로 서버에서 **읽기 전용 배포 키**(GitHub Deploy key)를 만들어 저장소에 등록하고, `/opt/findtheatre/repo`에 clone한다. 이 경로에는 `.env`를 만들지 않는다.
+2. `/etc/findtheatre/app.env`를 만든다(root 소유, 권한 `600`). `configuration.md`의 변수를 모두 넣는다. JWT 비밀키와 DB·Valkey 비밀번호는 로컬·운영과 다른 새 값을 만들고, 원본은 저장소 밖(팀 비밀번호 관리 도구 등)에만 보관한다. 작성 규칙(따옴표·`$`·공백 금지)을 지킨다.
+   - `MAIL_PASSWORD`는 팀 공용 발송 계정에서 **dev 서버용 앱 비밀번호를 새로 발급**해 넣는다. 로컬용과 같은 값을 쓰면, 누군가의 로컬 값이 유출돼 폐기할 때 서버 메일 발송도 함께 멈춘다.
+   - `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`는 `dev` 프로필에서 기본값이 없는 필수값이라, 비어 있으면 5단계에서 앱이 시작하지 않는다. 프론트 주소가 정해졌으면 그 값을 넣고, 아니면 프론트 로컬 개발 주소(`http://localhost:3000`, `http://localhost:3000/oauth/callback`)를 임시값으로 넣는다. 임시값임을 진행 상황에 기록하고, 5단계에서 실제 주소로 바꾼다.
+3. `deploy/compose.sh up -d postgres redis`로 DB·캐시만 먼저 띄운다.
+4. `000_schema.sql`을 `docs/sql/README.md`의 적용 명령(`ON_ERROR_STOP`, `--single-transaction`)으로 적용하고, README의 적용 기록 표에 남긴다.
+
+**확인 체크리스트**
+
+- [ ] `postgres`·`redis` 컨테이너가 healthy다.
+- [ ] 스키마 적용 종료 코드가 0이고, `docs/sql/README.md`의 확인 쿼리 결과(PostGIS 확장, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`)가 맞다.
+- [ ] `/etc/findtheatre/app.env` 권한이 `600`이고, `/opt/findtheatre/repo`에 `.env`가 없다.
+- [ ] Valkey가 인증 없는 명령을 거부한다.
+- [ ] 서버 밖에서 `<서버IP>:5432`, `<서버IP>:6379` 접속이 실패한다.
+
+## 4단계. 첫 데이터 복사
+
+**목표:** 로컬 Docker DB의 공연·극장 데이터를 서버 DB로 옮겨, 첫 새벽 동기화가 "둘째 날" 기준으로 돌게 한다(후속 과제 7).
+
+**할 일**
+
+1. 복사 전에 로컬 DB와 서버 DB의 대상 4개 테이블(`theatres`, `performances`, `performance_intro_images`, `performance_ticketing_sites`) 컬럼 이름·타입·순서를 비교한다. 로컬 DB는 `ddl-auto: update`로 만들어져 서버 스키마와 다를 수 있다.
+2. 로컬에서 4개 테이블의 **데이터만** 덤프한다(`pg_dump -Fc --data-only -t ...`). 계정·찜 테이블은 넣지 않는다.
+3. 덤프 파일을 서버로 옮겨 복원한다. 외래키 순서(극장 → 공연 → 이미지·예매처)가 지켜지는지 본다. 옮긴 뒤 서버와 로컬의 덤프 파일을 지운다.
+4. ID 시퀀스(`theatres`, `performances`의 identity)가 복사된 최대 ID 뒤로 맞춰졌는지 확인한다. 맞지 않으면 다음 동기화의 새 공연 저장이 키 중복으로 실패한다.
+
+**확인 체크리스트**
+
+- [ ] 4개 테이블의 행 수가 로컬과 같다.
+- [ ] `theatres`·`performances`의 다음 ID가 현재 최대 ID보다 크다.
+- [ ] `users`·`wishlists`는 비어 있다.
+- [ ] 극장 좌표가 들어 있어 지도 거리 정렬 쿼리가 결과를 낸다.
+
+## 5단계. 앱·HTTPS 기동과 동작 확인
+
+**목표:** 앱과 Caddy를 띄워 `https://showmoa-dev.duckdns.org`로 서비스하고, 로그인·검색·재부팅을 확인한다.
+
+**할 일**
+
+1. 배포 시각이 새벽 동기화(dev 06:00~)와 겹치지 않게 한다.
+2. `deploy/compose.sh up -d --build`로 앱과 Caddy를 띄운다. 첫 빌드는 서버에서 몇 분 걸린다.
+3. 구글·카카오 개발자 콘솔에 `https://showmoa-dev.duckdns.org/login/oauth2/code/{google,kakao}`를 redirect URI로 등록한다.
+4. 3단계에서 임시값을 넣었다면, 프론트 주소가 정해진 뒤 `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`를 실제 주소로 바꾸고 앱을 다시 띄운다.
+5. 메모리를 아래 세 상황에서 잰다. 각 상황에서 컨테이너별 사용량(`docker stats --no-stream`)과 호스트의 가용 메모리·스왑 사용량(`free -m`)을 함께 기록한다.
+   - 시작 직후, 요청이 없을 때
+   - KOPIS 새벽 동기화 중(dev 06:00~). 사람이 그 시각에 지켜보지 않도록, 동기화 시간대에 1분 간격으로 기록하는 명령을 가이드에 둔다.
+   - 기존 앱이 실행 중인 상태에서 이미지를 다시 빌드할 때(코드 갱신 배포와 같은 조건)
+6. 5번 결과로 prod를 같은 VM에 둘 수 있는지 판단한다. 가장 높았던 순간에도 스왑을 계속 쓰지 않고, prod 한 벌(앱·DB·캐시)이 더 들어갈 여유가 있어야 한다.
+
+**확인 체크리스트**
+
+- [ ] 브라우저에서 `https://showmoa-dev.duckdns.org/v3/api-docs`가 유효한 인증서로 응답한다. `http://`는 `https://`로 넘어간다.
+- [ ] 시작 로그에 활성 프로필 `dev`, `KOPIS 키 확인 완료`가 있고 오류가 없다.
+- [ ] 지도 기반 극장 검색과 공연 목록 API가 복사한 데이터를 돌려준다.
+- [ ] 인증코드 발송(`/api/email/send`)이 200이고 메일이 실제로 도착한다. 메일 설정은 시작할 때 검사하지 않아 값이 틀려도 앱이 정상으로 뜨므로, 직접 보내서 확인한다. 공용 발송 계정에 새 IP 로그인 보안 경고가 왔는지도 본다.
+- [ ] 환경 파일의 프론트 주소가 실제 값으로 바뀌었고, 카카오·구글 로그인이 모두 끝까지 동작한다.
+- [ ] 에러 응답에 스택 트레이스가 없다.
+- [ ] 서버 밖에서 `<서버IP>:8080` 접속이 실패한다.
+- [ ] VM을 재부팅한 뒤 네 컨테이너가 모두 자동으로 다시 뜨고 HTTPS가 동작한다.
+- [ ] 세 상황(시작 직후, 동기화 중, 재빌드 중)의 컨테이너별 메모리와 호스트 가용 메모리·스왑 사용량, 그리고 prod를 같은 VM에 둘지에 대한 판단을 기록했다.
+- [ ] 다음 날 06:00 동기화 결과를 `docs/kopis-daily-sync-plan.md`의 "배포 후 확인"에 기록했다.
+
+## 6단계. 운영 절차와 가이드
+
+**목표:** 다른 팀원이 문서만 보고 배포·갱신·복구할 수 있다.
+
+**변경 파일:** `docs/docker/server-deploy-guide.md`(신규), `deploy/` 백업·배포 스크립트, `docs/docker/README.md`
+
+**할 일**
+
+1. 매일 `pg_dump -Fc`를 실행해 서버 안 별도 경로에 7일분을 보관하는 백업을 둔다(호스트 cron 또는 systemd timer). 백업 파일로 빈 DB에 복원하는 것을 한 번 확인한다.
+2. **코드 갱신 배포와 실패 시 복구**를 스크립트(`deploy/deploy.sh`)로 만든다.
+   - 배포 전: 지금 실행 중인 앱 이미지에 `previous` 태그를 붙여 보관하고, 배포할 커밋 SHA를 배포 기록 파일(서버 안, 날짜·SHA·결과)에 남긴다.
+   - 배포: `git pull` → (스키마 변경이 있으면 백업 후 번호 스크립트 적용) → `compose.sh up -d --build app`.
+   - 성공 판정: 로그를 눈으로 보지 않고 HTTP 응답으로 판단한다. 정해진 시간 안에 앱이 응답하면(예: 컨테이너 네트워크 안에서 `/v3/api-docs`가 200) 성공으로 기록한다.
+   - 실패하면 `previous` 이미지로 앱을 다시 띄우고, 저장소를 이전 SHA로 되돌린다.
+   - **스키마 변경이 있는 배포는 이전 앱과 호환되는지 따로 확인한다.** 이미지를 되돌려도 DB는 되돌아가지 않는다. 컬럼 추가처럼 이전 앱이 그대로 동작하는 변경이 아니면(컬럼 삭제·이름 변경, `NOT NULL` 추가 등), 이미지만 되돌려서는 복구되지 않는다. 이 경우 배포 전 백업으로 DB를 복원하는 절차까지 가이드에 적는다.
+3. `server-deploy-guide.md`를 쓴다: 서버 준비(3단계), 첫 배포, 코드 갱신 배포와 복구(2번), 로그 보기, 백업·복원, 비밀번호 교체.
+4. 비밀번호 교체 절차를 가이드에 적고 한 번 실제로 해 본다.
+   - DB: `POSTGRES_PASSWORD`는 볼륨을 처음 만들 때만 적용된다. DB 안에서 `ALTER USER`로 먼저 바꾸고, 환경 파일을 같은 값으로 고친 뒤 앱을 다시 띄운다.
+   - Valkey: 환경 파일을 고치고 `compose.sh up -d`로 Valkey와 앱 컨테이너를 다시 만든다.
+5. `docs/docker/README.md`의 확정된 결정·미정 결정·계획 상태를 이 문서에 맞게 고친다.
+
+**확인 체크리스트**
+
+- [ ] 백업 파일이 매일 생기고 7일이 지난 파일은 지워진다.
+- [ ] 백업 파일로 빈 DB에 복원해 행 수가 맞는다.
+- [ ] 배포 기록 파일에 배포한 커밋 SHA와 결과가 남는다.
+- [ ] 일부러 시작에 실패하는 설정으로 배포해 보면, HTTP 판정이 실패하고 `previous` 이미지로 복구돼 서비스가 다시 응답한다.
+- [ ] 비밀번호를 한 번 바꾼 뒤에도 앱이 정상 연결된다.
+- [ ] 저장소에 커밋된 서버 설정에 비밀값이 없다.
+- [ ] 가이드만 보고 다른 팀원이 코드 갱신 배포를 할 수 있다.
 
 ## 진행 상황
 
-**상태: 미착수.** 01·02·03 완료 후 진행한다.
-
-## 확인 체크리스트
-
-- [ ] 서버의 CPU 아키텍처에 맞는 PostGIS(x86은 로컬과 같은 이미지, ARM은 0번의 대안)가 로컬과 같은 PostgreSQL 18·PostGIS 3.6 버전으로 동작한다.
-- [ ] 서버 메모리가 2GB 이상이고, 앱·DB·캐시를 함께 띄운 상태에서 여유가 있다.
-- [ ] 서버 시간대 처리(`TZ=Asia/Seoul` 적용 여부)가 팀 결정대로 반영됐다.
-- [ ] 병합된 Compose 설정의 모든 `ports` 항목이 `host_ip: 127.0.0.1`이다.
-- [ ] 서버 밖(다른 PC)에서 `<서버IP>:5432`, `<서버IP>:6379` 접속을 실제로 시도해 실패한다.
-- [ ] Valkey가 인증 없는 명령을 거부하고, 두 컨테이너가 healthy다.
-- [ ] 서버 재부팅 후 DB·캐시·앱이 자동으로 다시 뜬다.
-- [ ] 비밀값이 `/etc/findtheatre/app.env` 한 곳에만 있고(서버 저장소 경로에 `.env` 없음), 권한이 `640`이라 관련 없는 계정은 읽을 수 없다.
-- [ ] 비밀번호 교체 절차대로 DB·Valkey 비밀번호를 한 번 바꿔 보고, 재시작 후 앱이 정상 연결된다.
-- [ ] 시작 로그에 활성 프로필이 `dev`로 표시되고 `ddl-auto: validate`로 시작한다.
-- [ ] `http://<서버IP>:<포트>/v3/api-docs`가 응답하고, 카카오 로그인과 PostGIS 기반 검색이 동작한다.
-- [ ] 개발 서버 백업 여부가 팀 결정으로 기록돼 있다.
-- [ ] 저장소에 커밋된 서버 설정 파일에 비밀값이 없다.
-- [ ] `server-deploy-guide.md`만 보고 다른 팀원이 배포를 재현할 수 있다.
+**상태: 1단계 준비 중.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.

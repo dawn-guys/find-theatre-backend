@@ -6,11 +6,11 @@
 
 | 순서 | 문서 | 범위 | 상태 |
 | --- | --- | --- | --- |
-| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 구현 완료, PR 전 |
-| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 구현 완료, PR 전 |
-| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 구현 완료, PR 전 |
-| 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (도메인 없음, DB는 Docker) | 계획 |
-| 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·도메인 미정) | 결정 대기 |
+| 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 완료 (#38) |
+| 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 완료 (#38) |
+| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 구현 완료, PR #45 |
+| 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (GCP VM, 모든 구성을 컨테이너로, Caddy HTTPS) | 진행 중 |
+| 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·서버 위치 미정) | 결정 대기 |
 
 - 1은 2~5의 전제다. 2와 3은 1 이후 병행할 수 있다. 4는 1·2·3이 끝나야 하고(서버도 02의 Compose 기본 파일을 쓴다), 5는 4에서 검증한 절차를 따른다.
 - 각 계획은 완료되면 역할이 끝난다. 계속 유지할 내용은 아래 가이드로 옮긴다.
@@ -30,16 +30,16 @@
 
 | 항목 | 결정 |
 | --- | --- |
-| 앱 실행 | 모든 서버에서 jar 실행(systemd 서비스). 앱 컨테이너는 만들지 않는다. |
-| 설정 방식 | 공통 `application.yml`의 placeholder + 환경변수. 로컬은 루트 `.env`, 서버는 systemd `EnvironmentFile`로 주입한다. |
+| 앱 실행 | 모든 서버에서 앱을 컨테이너로 실행한다(2026-09-27, 처음 결정한 jar + systemd에서 변경. 이유는 04). 개발 서버는 DB·캐시·프록시(Caddy)까지 같은 Compose로 관리하고, 이미지는 서버에서 저장소를 받아 빌드한다. 운영 DB 방식은 05에서 정한다. |
+| 설정 방식 | 공통 `application.yml`의 placeholder + 환경변수. 로컬은 루트 `.env`, 서버는 환경 파일(`/etc/findtheatre/app.env`)을 Compose가 앱 컨테이너에 주입한다. |
 | 서버 비밀값 | 서버의 권한 제한 환경 파일(비용 없음). 원본 값은 저장소 밖(팀 비밀번호 관리 도구 또는 권한 제한 Notion)에만 둔다. |
 | 스키마 | 전체 스키마 스크립트 1개와 번호 붙인 변경 스크립트로 시작한다. 운영 배포 전에 Flyway 도입 여부를 다시 결정한다. |
 | 서버 `ddl-auto` | `validate`. `update`는 local 프로필에서만 쓴다. |
-| 프로필 지정 | 공통 기본값을 없앤다. 로컬은 `bootRun` 설정과 IDE 실행 구성, 서버는 systemd `ExecStart`에서 지정한다. |
+| 프로필 지정 | 공통 기본값을 없앤다. 로컬은 `bootRun` 설정과 IDE 실행 구성, 서버는 `docker-compose.server.yml`에서 지정한다. |
 | 포트 공개 | Compose 기본 파일부터 모든 포트를 `127.0.0.1`에만 바인딩한다. |
 | Valkey 인증 | 로컬 포함 모든 환경에서 비밀번호를 켠다. |
 | `application-prod.yml` | 비밀 없는 버전을 새로 작성해 커밋한다. |
-| 개발 서버 | 도메인 없이 IP로 운영한다. DB·캐시는 같은 서버에서 Docker로 실행한다(ARM 서버는 다중 아키텍처 PostGIS 이미지). Compose와 앱은 같은 환경 파일 하나를 읽는다. |
+| 개발 서버 | GCP e2-medium(x86, 4GB). DuckDNS `showmoa-dev.duckdns.org` + Caddy(Let's Encrypt)로 HTTPS. 외부에는 22·80·443만 연다. Compose와 앱은 같은 환경 파일 하나를 읽는다. |
 | 이미지 버전 | Java 21, Spring Boot 4.1.1, `postgis/postgis:18-3.6`, `valkey/valkey:8.1.9` 유지 |
 
 ## 미정 결정
@@ -47,10 +47,8 @@
 | 항목 | 선택지 | 결정할 곳 |
 | --- | --- | --- |
 | 운영 DB | 서버 Docker + 서버 밖 자동 백업 / 관리형 DB | 05 |
-| 서버 호스팅 | 개발: Oracle Always Free A1(ARM) 추천 / 운영: 서울 리전 저가 x86 VM(2GB 이상) 추천, 초기에는 AWS 신규 크레딧 활용 가능 | 04·05 |
-| 서버 시간대 | systemd에 `TZ=Asia/Seoul` 적용 여부(`createdAt`이 JVM 기본 시간대를 따름) | 04 |
-| 개발 서버 무료 도메인 | DuckDNS 등 + HTTPS로 구글 로그인 테스트 가능. 리버스 프록시 필요 | 04 |
-| 운영 도메인·HTTPS | 도메인 확정 후 결정 | 05 |
+| 운영 서버 위치 | 개발 서버와 같은 GCP VM에 둘지 / 별도 VM. 04 5단계에서 잰 메모리 사용량을 보고 정한다 | 05 |
+| 운영 도메인 | 우선 DuckDNS `showmoa.duckdns.org`(HTTPS는 개발 서버와 같은 Caddy 방식). 정식 도메인을 살지 결정 | 05 |
 | Flyway 도입 | 운영 DB 생성 전에 결정 | 05 |
 | 개발 서버 백업 생략 | 계정·찜·수작업 데이터를 버려도 되는지 팀 결정. 결정 전까지는 간단한 정기 백업 | 04 |
 | 프로필 누락 시 시작 실패 검사 | 검사 코드 추가 / 시작 로그 확인으로 대신 | 01 |
