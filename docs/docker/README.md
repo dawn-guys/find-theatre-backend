@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 구현 완료, PR 전 |
 | 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 구현 완료, PR 전 |
-| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 계획 |
+| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 구현 완료, PR 전 |
 | 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (도메인 없음, DB는 Docker) | 계획 |
 | 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·도메인 미정) | 결정 대기 |
 
@@ -21,6 +21,7 @@
 | --- | --- | --- |
 | [configuration.md](configuration.md) | 모두 | 01 (작성 완료) |
 | [local-setup-guide.md](local-setup-guide.md) | 팀원 로컬 | 02 (기존 `docs/local-setup-guide.md`를 옮겨 다시 작성함) |
+| [../sql/README.md](../sql/README.md) | 서버 DB 관리, 스키마를 바꾸는 PR 작성자 | 03 (작성 완료) |
 | `server-deploy-guide.md` | 개발·운영 서버 | 04에서 작성, 05에서 운영 차이 추가 |
 
 개발 서버와 운영 서버는 절차가 같고 값만 다르므로 가이드를 하나로 두고 "환경별 차이" 표로 관리한다. 인프라가 달라지면(예: 운영만 관리형 DB) 해당 섹션만 나눈다.
