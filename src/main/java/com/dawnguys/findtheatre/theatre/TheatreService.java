@@ -95,45 +95,49 @@ public class TheatreService {
 		}
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
 		String escapeKeyword = escapeLikePattern(normalizedKeyword);
-
-
-		List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(escapeKeyword);
-
-		List<Long> theatreIdsFromPerformance = performanceRepository.findDistinctTheatreIdByNameContaining(escapeKeyword);
+		
+		//1순위 지역매칭
 		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(escapeKeyword, escapeKeyword);
-
 		Set<Long> mergedIds = new LinkedHashSet<>();
 
-		for (Theatre theatre : byName) {
-			mergedIds.add(theatre.getId());
-		}
-		for (Long id : theatreIdsFromPerformance) {
-			mergedIds.add(id);
-		}
-		for (Theatre theatre : byRegion) {
-			mergedIds.add(theatre.getId());
-		}
-
-		if (mergedIds.isEmpty()) {
-			List<NaverGeocodeAddress> addresses;
-			try {
-				addresses = geocodingClient.geocode(keyword);
-			} catch (Exception e) {
-				log.warn("Geocoding 실패: keyword={}", keyword, e);
-				throw new BusinessException(ErrorCode.GEOCODING_FAILED);
+		if (!byRegion.isEmpty()) {
+			for (Theatre theatre : byRegion) {
+				mergedIds.add(theatre.getId());
 			}
-			if (!addresses.isEmpty()) {
-				NaverGeocodeAddress first = addresses.get(0);
-				Double geoLat = Double.parseDouble(first.getY());
-				Double geoLng = Double.parseDouble(first.getX());
-				return TheatreSearchResponse.location(geoLat, geoLng);
+		} else {
+			// 2순위 극장명 + 공연명 매칭 (지역매칭 없을 때만)
+			List<Theatre> byName = theatreRepository.findByNameContainingIgnoreCase(escapeKeyword);
+			List<Long> theatreIdsFromPerformance = performanceRepository
+					.findDistinctTheatreIdByNameContaining(escapeKeyword);
+
+			for (Theatre theatre : byName) {
+				mergedIds.add(theatre.getId());
 			}
-			return TheatreSearchResponse.theatres(List.of());
+			for (Long id : theatreIdsFromPerformance) {
+				mergedIds.add(id);
+			}
 		}
 
-		List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(new ArrayList<>(mergedIds), lat, lng);
+			if (mergedIds.isEmpty()) {
+				List<NaverGeocodeAddress> addresses;
+				try {
+					addresses = geocodingClient.geocode(keyword);
+				} catch (Exception e) {
+					log.warn("Geocoding 실패: keyword={}", keyword, e);
+					throw new BusinessException(ErrorCode.GEOCODING_FAILED);
+				}
+				if (!addresses.isEmpty()) {
+					NaverGeocodeAddress first = addresses.get(0);
+					Double geoLat = Double.parseDouble(first.getY());
+					Double geoLng = Double.parseDouble(first.getX());
+					return TheatreSearchResponse.location(geoLat, geoLng);
+				}
+				return TheatreSearchResponse.theatres(List.of());
+			}
 
-		return TheatreSearchResponse.theatres(buildMapResponses(sorted));
+			List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(new ArrayList<>(mergedIds), lat, lng);
+
+			return TheatreSearchResponse.theatres(buildMapResponses(sorted));
 	}
 
 	// 좌표 관련 에러코드
