@@ -4,7 +4,7 @@
 
 GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모두 컨테이너로 띄워 Compose 하나로 관리하고, `https://showmoa-dev.duckdns.org`로 접속한다. 여기서 만든 절차를 `server-deploy-guide.md`로 정리하고, 운영 서버(05)에서 다시 쓴다.
 
-**전제:** 01(설정 구조), 02(Compose 기본 파일), 03(스키마 스크립트, PR #45) 완료.
+**전제:** 01(설정 구조), 02(Compose 기본 파일), 03(스키마 스크립트, #45) 완료.
 
 **변경 파일:** `Dockerfile`, `.dockerignore`, `docker-compose.server.yml`, `deploy/Caddyfile`, `deploy/` 아래 서버 스크립트, `docs/docker/server-deploy-guide.md`(모두 신규), `docs/docker/README.md`, `docs/docker/configuration.md`, `docs/sql/README.md`(적용 기록), `docs/kopis-daily-sync-plan.md`(배포 후 확인 기록).
 

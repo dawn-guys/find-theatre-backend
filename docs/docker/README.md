@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 1 | [01-config-plan.md](01-config-plan.md) | 모든 환경이 공유하는 설정 구조와 환경변수 계약 | 완료 (#38) |
 | 2 | [02-local-plan.md](02-local-plan.md) | 로컬 Docker(PostGIS·Valkey)와 팀 전환 | 완료 (#38) |
-| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 구현 완료, PR #45 |
+| 3 | [03-schema-plan.md](03-schema-plan.md) | 서버용 전체 스키마 스크립트 | 완료 (#45) |
 | 4 | [04-dev-server-plan.md](04-dev-server-plan.md) | 개발 서버 배포 (GCP VM, 모든 구성을 컨테이너로, Caddy HTTPS) | 진행 중 |
 | 5 | [05-prod-server-plan.md](05-prod-server-plan.md) | 운영 서버 배포 (DB 방식·서버 위치 미정) | 결정 대기 |
 
