@@ -142,14 +142,26 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **목표:** 서버에 저장소와 환경 파일을 두고 DB·캐시를 띄워 `000_schema.sql`을 적용한다.
 
+**서버의 Compose 명령은 기동·복사·적용·조회 모두 `sudo deploy/compose.sh ...`로 실행한다.** 일반 `docker compose`는 서버 환경 파일과 서버 override를 읽지 않는다. `sudo`를 빼면 셸 환경변수 충돌 검사에 걸리거나, 셸 값으로 DB가 초기화될 수 있다(2단계). 명령은 저장소 경로(`/opt/findtheatre/repo`)에서 실행한다.
+
 **할 일**
 
 1. 저장소가 private이므로 서버에서 **읽기 전용 배포 키**(GitHub Deploy key)를 만들어 저장소에 등록하고, `/opt/findtheatre/repo`에 clone한다. 이 경로에는 `.env`를 만들지 않는다.
-2. `/etc/findtheatre/app.env`를 만든다(root 소유, 권한 `600`). `configuration.md`의 변수를 모두 넣는다. JWT 비밀키와 DB·Valkey 비밀번호는 로컬·운영과 다른 새 값을 만들고, 원본은 저장소 밖(팀 비밀번호 관리 도구 등)에만 보관한다. 작성 규칙(따옴표·`$`·공백 금지)을 지킨다.
+   - 조직(dawn-guys) 정책에서 배포 키가 꺼져 있으면 등록이 `Deploy keys are disabled for this repository`로 실패한다. 조직 admin이 조직 설정에서 배포 키를 허용한다.
+   - 키 경로는 `~` 대신 `"$HOME"`으로 쓴다. 명령을 복사하다 `\~`처럼 이스케이프가 붙으면 경로가 깨진다.
+2. `/etc/findtheatre/app.env`를 만든다(root 소유, 권한 `600`). `configuration.md`의 변수를 모두 넣는다. 작성 규칙(따옴표·`$`·공백 금지)을 지킨다.
+   - DB·Valkey 비밀번호와 JWT 비밀키는 서버에서 `openssl rand`로 만들어 바로 파일에 쓴다. 채팅·문서·터미널 출력에 남기지 않는다. DB 비밀번호는 잊어도 DB 안에서 `ALTER USER`로 바꿀 수 있고(6단계 교체 절차), JWT 비밀키를 바꾸면 로그인만 다시 하면 된다.
+   - 외부 서비스 값(구글·카카오, KOPIS, 메일, 네이버)은 `sudo nano`로 서버에서 직접 채운다. 이 값들은 5단계 앱 기동 전까지만 채우면 된다(3·4단계는 DB·Valkey 값과 `APP_DOMAIN`만 쓴다).
+   - 확인은 값 대신 키 이름과 길이만 출력해서 한다.
    - `MAIL_PASSWORD`는 팀 공용 발송 계정에서 **dev 서버용 앱 비밀번호를 새로 발급**해 넣는다. 로컬용과 같은 값을 쓰면, 누군가의 로컬 값이 유출돼 폐기할 때 서버 메일 발송도 함께 멈춘다.
    - `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`는 `dev` 프로필에서 기본값이 없는 필수값이라, 비어 있으면 5단계에서 앱이 시작하지 않는다. 프론트 주소가 정해졌으면 그 값을 넣고, 아니면 프론트 로컬 개발 주소(`http://localhost:3000`, `http://localhost:3000/oauth/callback`)를 임시값으로 넣는다. 임시값임을 진행 상황에 기록하고, 5단계에서 실제 주소로 바꾼다.
-3. `deploy/compose.sh up -d postgres redis`로 DB·캐시만 먼저 띄운다.
-4. `000_schema.sql`을 `docs/sql/README.md`의 적용 명령(`ON_ERROR_STOP`, `--single-transaction`)으로 적용하고, README의 적용 기록 표에 남긴다.
+3. `sudo deploy/compose.sh up -d --wait postgres redis`로 DB·캐시만 먼저 띄운다.
+4. `000_schema.sql`을 `docs/sql/README.md`의 적용 방식(`ON_ERROR_STOP`, `--single-transaction`)으로 적용하고, README의 적용 기록 표에 남긴다. 서버에서는 이렇게 실행한다.
+
+   ```bash
+   sudo deploy/compose.sh cp docs/sql/000_schema.sql postgres:/tmp/000_schema.sql
+   sudo deploy/compose.sh exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/000_schema.sql'
+   ```
 
 **확인 체크리스트**
 
@@ -159,6 +171,14 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - [ ] Valkey가 인증 없는 명령을 거부한다.
 - [ ] 서버 밖에서 `<서버IP>:5432`, `<서버IP>:6379` 접속이 실패한다.
 
+**진행 기록 (2026-09-27)**
+
+- 서버: GCP `show-moa-prod`(이름과 달리 지금은 dev용), 고정 IP `34.22.88.208`. x86_64, Ubuntu 24.04.5, Docker 29.8.1(부팅 시 자동 시작), Compose v5.5.1, git 2.43. 메모리 3.8GiB(여유 3.2GiB)와 스왑 2GiB, 디스크 29GB 중 23GB 여유, 시간대 Asia/Seoul. 80·443·5432·6379·8080을 쓰는 프로그램 없음.
+- 서버 밖에서 확인: `showmoa-dev`·`showmoa` 모두 `34.22.88.208`. 22는 열림, 80·443은 열려 있으나 아직 받는 프로그램이 없음(`Connection refused`), 5432·6379·8080은 방화벽에서 막힘(`timed out`).
+- 배포 키: 조직 정책(`deploy_keys_enabled_for_repositories`)이 꺼져 있어 등록이 실패했다. 조직 admin 승인으로 이 값만 켜고, 서버 키를 **읽기 전용**으로 등록했다(`findtheatre-dev-server`).
+- 저장소: `/opt/findtheatre/repo`에 clone했다. 배포 브랜치 `chore/dev-server-deploy`, 커밋 `4332595`. 앞으로 갱신은 `git pull --ff-only`로 한다.
+- 남은 일: 환경 파일 확인 출력, DB·캐시 기동, 스키마 적용과 적용 기록.
+
 ## 4단계. 첫 데이터 복사
 
 **목표:** 로컬 Docker DB의 공연·극장 데이터를 서버 DB로 옮겨, 첫 새벽 동기화가 "둘째 날" 기준으로 돌게 한다(후속 과제 7).
@@ -167,7 +187,7 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 1. 복사 전에 로컬 DB와 서버 DB의 대상 4개 테이블(`theatres`, `performances`, `performance_intro_images`, `performance_ticketing_sites`) 컬럼 이름·타입·순서를 비교한다. 로컬 DB는 `ddl-auto: update`로 만들어져 서버 스키마와 다를 수 있다.
 2. 로컬에서 4개 테이블의 **데이터만** 덤프한다(`pg_dump -Fc --data-only -t ...`). 계정·찜 테이블은 넣지 않는다.
-3. 덤프 파일을 서버로 옮겨 복원한다. 외래키 순서(극장 → 공연 → 이미지·예매처)가 지켜지는지 본다. 옮긴 뒤 서버와 로컬의 덤프 파일을 지운다.
+3. 덤프 파일을 서버로 옮겨 복원한다(`sudo deploy/compose.sh cp`·`exec`로 컨테이너 안에서 `pg_restore`). 외래키 순서(극장 → 공연 → 이미지·예매처)가 지켜지는지 본다. 옮긴 뒤 서버와 로컬의 덤프 파일을 지운다.
 4. ID 시퀀스(`theatres`, `performances`의 identity)가 복사된 최대 ID 뒤로 맞춰졌는지 확인한다. 맞지 않으면 다음 동기화의 새 공연 저장이 키 중복으로 실패한다.
 
 **확인 체크리스트**

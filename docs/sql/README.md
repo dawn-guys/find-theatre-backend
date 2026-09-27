@@ -38,6 +38,13 @@ docker compose cp docs/sql/<파일> postgres:/tmp/<파일>
 docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction -U <계정> -d <DB명> -f /tmp/<파일>
 ```
 
+개발·운영 서버에서는 `docker compose` 대신 `sudo deploy/compose.sh`를 쓴다(서버 환경 파일과 서버 설정을 함께 읽는다. `docs/docker/04-dev-server-plan.md` 3단계). 계정·DB명은 컨테이너의 환경변수로 넘긴다.
+
+```bash
+sudo deploy/compose.sh cp docs/sql/<파일> postgres:/tmp/<파일>
+sudo deploy/compose.sh exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/<파일>'
+```
+
 - 종료 코드가 0이 아니면 아무것도 적용되지 않은 것이다. 오류를 해결하고 다시 적용한다.
 - `000_schema.sql`은 빈 DB 전용이다. 테이블이 이미 있으면 첫 `CREATE TABLE`에서 멈추고 전체가 롤백된다.
 - `000_schema.sql`은 PostGIS 확장을 만들므로 superuser로 실행한다. 앱 전용 일반 계정으로 적용하려면 관리자가 그 DB에 `CREATE EXTENSION postgis;`를 먼저 실행해 둔다. 스크립트는 `IF NOT EXISTS`라 이 줄을 건너뛰고, 테이블은 적용한 계정 소유로 만들어진다.
