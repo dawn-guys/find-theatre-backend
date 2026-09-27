@@ -1,0 +1,10 @@
+# 이미지 빌드에 필요한 파일만 넣는다. 여기 없는 파일(.env, .local/, .git/, 개인 파일 등)은 빌드 컨텍스트에 들어가지 않는다.
+*
+!gradlew
+!gradle/
+!settings.gradle
+!build.gradle
+!src/main/
+
+# Git에서만 제외된 개인 설정. 로컬 체크아웃에서 빌드하면 jar 안에 들어가므로 따로 뺀다.
+src/main/resources/application-local.yml

@@ -48,7 +48,7 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 **할 일**
 
 1. 다단계 `Dockerfile`을 만든다.
-   - 빌드 단계: `eclipse-temurin:21-jdk`에서 `./gradlew bootJar`. 테스트는 DB가 필요하므로 이미지 빌드에서는 돌리지 않는다(`-x test`). Gradle 의존성 층을 소스와 분리해 소스만 바뀌면 의존성을 다시 받지 않게 한다.
+   - 빌드 단계: `eclipse-temurin:21-jdk`에서 `./gradlew bootJar`. 테스트는 DB가 필요하므로 이미지 빌드에서는 돌리지 않는다(`bootJar`는 `test`에 의존하지 않는다). Gradle 캐시를 BuildKit 캐시 마운트로 유지해 소스만 바뀌면 의존성을 다시 받지 않게 한다.
    - 실행 단계: `eclipse-temurin:21-jre`. jar만 복사하고 root가 아닌 계정으로 실행한다.
    - 메모리: 컨테이너 한도에 맞춰 힙을 잡도록 `-XX:MaxRAMPercentage`를 쓴다(값은 2단계의 `mem_limit`과 함께 정한다).
 2. `.dockerignore`로 빌드 컨텍스트에서 `.env`, `.local/`, `build/`, `.gradle/`, `.git/`, IDE 파일, `src/main/resources/application-local.yml`을 뺀다. 비밀값과 개인 파일이 이미지에 들어가지 않게 한다.
@@ -56,12 +56,26 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **확인 체크리스트**
 
-- [ ] x86 Docker에서 이미지가 빌드된다. 소스만 바꿔 다시 빌드하면 의존성 층이 캐시된다.
-- [ ] 이미지 안에 `.env`, `.local/`, `.git/`이 없다(`docker run --rm --entrypoint ls ...`로 확인).
-- [ ] `application-local.yml`이 있는 로컬 체크아웃에서 빌드해도 jar 안에 개인 설정 파일이 없다(JRE 이미지에는 `jar` 도구가 없으므로 `docker cp`로 jar를 꺼내 `jar tf`로 확인).
-- [ ] 컨테이너 프로세스가 root가 아니다.
-- [ ] 로컬 DB·Valkey에 붙여 `dev` 프로필로 띄우면 시작 로그에 `The following 1 profile is active: "dev"`와 `KOPIS 키 확인 완료`가 나오고, `ddl-auto: validate`로 오류 없이 시작한다.
-- [ ] 이미지 크기와 시작 직후 메모리 사용량을 기록했다.
+- [x] x86 Docker에서 이미지가 빌드된다. 소스만 바꿔 다시 빌드하면 의존성을 다시 받지 않는다(네트워크를 끊은 재빌드가 성공).
+- [x] 이미지 안에 `.env`, `.local/`, `.git/`이 없다(`docker run --rm --entrypoint ls ...`로 확인).
+- [x] `application-local.yml`이 있는 로컬 체크아웃에서 빌드해도 jar 안에 개인 설정 파일이 없다(JRE 이미지에는 `jar` 도구가 없으므로 `docker cp`로 jar를 꺼내 `jar tf`로 확인).
+- [x] 컨테이너 프로세스가 root가 아니다.
+- [x] 로컬 DB·Valkey에 붙여 `dev` 프로필로 띄우면 시작 로그에 `The following 1 profile is active: "dev"`와 `KOPIS 키 확인 완료`가 나오고, `ddl-auto: validate`로 오류 없이 시작한다.
+- [x] 이미지 크기와 시작 직후 메모리 사용량을 기록했다.
+
+**결과 (2026-09-27, 로컬 x86 Docker 29.6)**
+
+- 빌드: 캐시 없는 첫 빌드 약 110초(베이스 이미지 받기 포함). 소스만 바꾼 재빌드 23초이고, 네트워크를 끊어도(`--network=none`) 성공했다.
+- 이미지 605MB 중 jar는 약 80MB다. 빌드 컨텍스트는 287KB다. jar 안의 설정 파일은 `application.yml`, `-dev`, `-prod` 세 개이고 devtools는 들어가지 않았다.
+- 실행 계정: `uid=10001(app)`.
+- `dev` 프로필 기동: 시작 9.6초, `KOPIS 키 확인 완료`, 오류 0건, `/v3/api-docs` 200, 컨테이너 시간 KST.
+- 메모리: 한도 1GB에서 시작 직후 약 375MiB. 이때 최대 힙은 768MB(한도의 75%)다. 힙이 가득 차면 힙 밖 메모리(메타스페이스·스레드 등)까지 더해 한도를 넘을 수 있으므로, 2단계에서 `mem_limit`과 비율을 함께 정한다.
+
+**계획과 달라진 점**
+
+- **의존성 층 대신 캐시 마운트를 쓴다.** 처음에는 `gradle dependencies`를 별도 층으로 두었으나, 이 작업은 의존성 목록(메타데이터)만 받고 jar는 받지 않는다. 층은 `CACHED`로 표시돼도 소스를 바꾸면 `bootJar` 단계에서 jar를 모두 다시 받았다. 이 사실은 재빌드 중 Maven Central 연결이 끊겨 실패하면서 드러났다. 그래서 `RUN --mount=type=cache,target=/root/.gradle`로 Gradle 캐시를 유지하는 방식으로 바꿨다. 이 방식은 BuildKit이 필요하며, Docker 23 이상은 기본으로 켜져 있다.
+- 제외 규칙을 확인했다. `.dockerignore`에서 `application-local.yml` 줄만 빼고 빌드하면 jar에 이 파일이 들어갔다. 확인한 뒤 규칙을 되돌렸다.
+- `.dockerignore`는 목록에 적은 것만 넣는 방식으로 썼다. 그래서 저장소 밖 개인 파일이나 앞으로 생길 파일이 빌드 컨텍스트에 섞이지 않는다.
 
 ## 2단계. 서버 Compose와 Caddy
 
@@ -197,4 +211,4 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 ## 진행 상황
 
-**상태: 1단계 준비 중.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.
+**상태: 1단계 완료(2026-09-27), 2단계 준비 중.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.
