@@ -165,11 +165,11 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **확인 체크리스트**
 
-- [ ] `postgres`·`redis` 컨테이너가 healthy다.
-- [ ] 스키마 적용 종료 코드가 0이고, `docs/sql/README.md`의 확인 쿼리 결과(PostGIS 확장, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`)가 맞다.
-- [ ] `/etc/findtheatre/app.env` 권한이 `600`이고, `/opt/findtheatre/repo`에 `.env`가 없다.
-- [ ] Valkey가 인증 없는 명령을 거부한다.
-- [ ] 서버 밖에서 `<서버IP>:5432`, `<서버IP>:6379` 접속이 실패한다.
+- [x] `postgres`·`redis` 컨테이너가 healthy다.
+- [x] 스키마 적용 종료 코드가 0이고, `docs/sql/README.md`의 확인 쿼리 결과(PostGIS 확장, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`)가 맞다.
+- [x] `/etc/findtheatre/app.env` 권한이 `600`이고, `/opt/findtheatre/repo`에 `.env`가 없다.
+- [x] Valkey가 인증 없는 명령을 거부한다.
+- [x] 서버 밖에서 `<서버IP>:5432`, `<서버IP>:6379` 접속이 실패한다.
 
 **진행 기록 (2026-09-27)**
 
@@ -180,7 +180,8 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - 환경 파일: 서버에서 비밀값을 생성해 만들었다. `-rw------- root root`, 저장소 경로에 `.env` 없음. 외부 서비스 키는 5단계 전에 채운다.
 - DB·캐시 기동: 두 컨테이너 healthy. `127.0.0.1:5432`·`127.0.0.1:6379`에만 열림. Valkey는 비밀번호 없는 요청에 `NOAUTH`.
 - **첫 스키마 적용이 실패했다**(`duplicate key value ... (extname)=(postgis)`, 종료 코드 3, 전체 롤백). 원인은 healthcheck였다. 새 볼륨을 초기화할 때 이미지는 소켓만 받는 임시 서버를 띄워 PostGIS 확장을 설치하는데, 소켓으로 확인하는 `pg_isready`가 이 임시 서버에도 healthy로 판정했다. 그래서 초기화가 끝나기 전에 스키마를 적용해 확장 생성이 겹쳤다. 로컬에서 새 볼륨으로 재 보니, 소켓 방식은 초기화 완료보다 약 8초 먼저 healthy가 됐고, TCP 방식(`pg_isready -h 127.0.0.1`)은 초기화 완료 뒤에 healthy가 됐다. 기본 `docker-compose.yml`의 healthcheck를 TCP로 바꾸고, 서버와 같은 순서(`up --wait` 직후 적용)로 로컬에서 적용이 성공하는 것을 확인했다. 이 문제는 첫 기동 때 앱에도 같은 방식으로 생길 수 있었다(앱은 DB가 healthy가 된 뒤 시작한다).
-- 남은 일: healthcheck 수정 반영 후 스키마 재적용과 적용 기록.
+- 재적용: 서버를 `774557a`로 갱신해 postgres 컨테이너를 새 healthcheck(`pg_isready -h 127.0.0.1`)로 다시 만든 뒤 적용했다. 종료 코드 0, PostGIS 3.6.4, 테이블 7개, URL 컬럼 `text`, 찜 외래키 두 개 `ON DELETE CASCADE`. `docs/sql/README.md` 적용 기록에 남겼다.
+- 서버 밖에서 다시 확인: 5432·6379 모두 `timed out`.
 
 ## 4단계. 첫 데이터 복사
 
@@ -283,4 +284,4 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 ## 진행 상황
 
-**상태: 2단계 완료(2026-09-27). 3단계는 GCP 준비(고정 IP, DuckDNS, 방화벽, Docker) 후 진행한다.** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.
+**상태: 3단계 완료(2026-09-27, 서버 배포 커밋 `774557a`). 다음은 4단계(첫 데이터 복사).** 결정 변경(GCP·컨테이너·Caddy·dev 먼저)을 반영해 계획을 다시 썼다(2026-09-27). 계획 검토에서 받은 지적을 반영했다: 프록시 신뢰값에 빈 문자열을 쓰지 않고 CIDR로 적음, 이미지에서 `application-local.yml` 제외, 프론트 주소를 첫 기동 전에 임시값으로 넣음, 메모리를 세 상황에서 측정, 배포 실패 시 이전 이미지로 복구.

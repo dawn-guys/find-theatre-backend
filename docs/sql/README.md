@@ -70,7 +70,7 @@ select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'w
 
 | 서버 | 파일 | 적용일 | 적용한 사람 | 비고 |
 | --- | --- | --- | --- | --- |
-| 개발 | | | | |
+| 개발 | `000_schema.sql` | 2026-09-27 | 양덕관 | 배포 커밋 `774557a`. 첫 시도는 PostGIS 초기화 중 적용돼 롤백됐고(healthcheck 수정, `docs/docker/04-dev-server-plan.md` 3단계), 재적용은 종료 코드 0. 확인 쿼리 정상(PostGIS 3.6.4, 테이블 7개, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`) |
 | 운영 | | | | |
 
 ## 남은 결정
