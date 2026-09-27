@@ -53,6 +53,7 @@ class KopisPerformanceWriterTest {
 
     private Theatre oldTheatre;
     private Theatre newTheatre;
+    private Theatre longUrlTheatre;
 
     @BeforeEach
     void setUp() {
@@ -64,6 +65,9 @@ class KopisPerformanceWriterTest {
     void tearDown() {
         performanceRepository.findByKopisId(KOPIS_ID).ifPresent(performanceRepository::delete);
         theatreRepository.deleteAll(List.of(oldTheatre, newTheatre));
+        if (longUrlTheatre != null) {
+            theatreRepository.delete(longUrlTheatre);
+        }
     }
 
     @Test
@@ -137,6 +141,33 @@ class KopisPerformanceWriterTest {
         assertThat(sitesBefore).hasSize(1);
         assertThat(rowLocations("performance_ticketing_sites")).isEqualTo(sitesBefore);
         assertThat(rowLocations("performance_intro_images")).isEqualTo(imagesBefore);
+    }
+
+    @Test
+    void 길이가_255자를_넘는_예매처_URL과_극장_웹사이트_URL도_저장한다() {
+        // given: PF300163의 예매처 URL은 322자였다. 극장 웹사이트는 극장이 직접 입력해 길이를 예측할 수 없다.
+        String longTicketUrl = "https://ticket.example/booking?" + "q".repeat(322 - 31);
+        String longWebsiteUrl = "https://theatre.example/" + "w".repeat(300);
+        longUrlTheatre = theatreRepository.save(Theatre.builder()
+                .kopisId("FC-WRITER-LONG-URL").name("긴 주소 극장").websiteUrl(longWebsiteUrl).build());
+        KopisPerformanceDetailItem detail = oldDetail();
+        KopisRelate relate = new KopisRelate();
+        ReflectionTestUtils.setField(relate, "name", "긴 주소 예매처");
+        ReflectionTestUtils.setField(relate, "url", longTicketUrl);
+        ReflectionTestUtils.setField(detail, "relates", List.of(relate));
+
+        // when
+        writer.upsert(detail, longUrlTheatre);
+
+        // then
+        assertThat(longTicketUrl).hasSize(322);
+        assertThat(jdbcTemplate.queryForObject(
+                "select url from performance_ticketing_sites"
+                        + " where performance_id = (select id from performances where kopis_id = ?)",
+                String.class, KOPIS_ID)).isEqualTo(longTicketUrl);
+        assertThat(jdbcTemplate.queryForObject(
+                "select website_url from theatres where kopis_id = 'FC-WRITER-LONG-URL'", String.class))
+                .isEqualTo(longWebsiteUrl);
     }
 
     /** 공연의 컬렉션 행 위치(PostgreSQL ctid). 행을 지우고 다시 넣으면 바뀐다. */

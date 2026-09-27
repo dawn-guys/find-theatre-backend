@@ -26,7 +26,8 @@
      - 스크립트 안에 `BEGIN`/`COMMIT`을 넣지 않는다. 넣으면 `--single-transaction`의 트랜잭션이 중간에 커밋된다.
      - 트랜잭션 안에서 실행할 수 없는 문장(`CREATE INDEX CONCURRENTLY` 등)은 별도 번호 스크립트로 분리하고, 그 스크립트만 `--single-transaction` 없이 `ON_ERROR_STOP`만 붙여 적용한다. README에 해당 스크립트임을 표시한다.
    - 서버별로 어디까지 적용했는지 기록한다(이 README의 표 또는 DB의 기록용 테이블). **종료 코드 0을 확인한 뒤에만** 기록한다.
-   - 기존 `wishlists.sql`은 이미 스키마가 있는 DB를 위한 이력으로 남기고, 빈 DB에는 `000_schema.sql`만 적용한다고 명시한다.
+   - 기존 `wishlists.sql`, `kopis_url_columns_text.sql`(URL 컬럼 `text` 확장, 2026-09)은 이미 스키마가 있는 DB를 위한 이력으로 남기고, 빈 DB에는 `000_schema.sql`만 적용한다고 명시한다. `000_schema.sql`은 URL 컬럼 확장 뒤의 엔티티에서 뽑아야 한다.
+   - `ddl-auto: validate`는 컬럼 길이(`varchar(255)`와 `text`의 차이)를 검사하지 않는다. 적용 여부는 앱 시작이 아니라 `information_schema.columns`로 확인한다.
 4. **운영 배포 전에 Flyway 도입 여부를 다시 결정한다(05의 결정 3).** 수동 번호 스크립트는 적용 이력을 사람이 관리해야 하므로, 운영 DB가 생기기 전에 판단하는 것이 가장 싸다. 운영 이후 도입하더라도 기존 DB에 baseline 기능으로 붙일 수 있다.
 
 ## 진행 상황

@@ -17,6 +17,7 @@ KOPIS Open API에서 공연 데이터를 가져와 DB(`performances`, `theatres`
 2. `.env`의 `KOPIS_API_KEY`에 발급받은 키를 넣습니다(팀 Notion 참고). `kopis.base-url`은 `application.yml`에 이미 있습니다.
 
    테이블은 `local` 프로필의 `ddl-auto: update`가 자동으로 만듭니다.
+3. **이 변경 전에 테이블이 이미 만들어진 로컬 DB라면** [`docs/sql/kopis_url_columns_text.sql`](sql/kopis_url_columns_text.sql)을 한 번 적용하세요(적용 명령은 파일 첫머리). 예매처·극장 웹사이트 URL 컬럼을 `text`로 넓힙니다. `ddl-auto: update`는 기존 컬럼의 타입을 바꾸지 않아서, 적용하지 않으면 255자를 넘는 URL을 가진 공연(예: `PF300163`)이 저장에 실패합니다. 이 차이는 앱 시작 때 드러나지 않습니다.
 
 ### 실행 방법
 
@@ -121,11 +122,8 @@ KOPIS_SYNC_CRON='0 30 14 * * *' ./gradlew bootRun --args='--spring.profiles.acti
 - `KOPIS_SYNC_CRON`으로 실행 시각을 가까운 시각(예: 14:30)으로 덮어씁니다. `--args`는 공백으로 인자를 나누므로 cron은 환경변수로 넘깁니다.
 - `dev` 프로필이라 시작할 때 키 확인이 실행됩니다. `.env`의 `KOPIS_API_KEY`가 비어 있으면 앱이 뜨지 않습니다.
 - DB는 `.env`의 개발 DB에 붙습니다. 지워도 되는 DB가 아니라면 `.env`의 `DB_*` 값을 잠시 바꿔 다른 DB를 가리키게 하세요.
+- 실행에 수십 분이 걸리므로, 노트북이 잠들지 않게 하세요(Mac은 명령 앞에 `caffeinate -ims`를 붙이고 덮개를 열어 둡니다). 실행 시간 한도(110분)는 벽시계 기준이라, 잠든 동안에도 시간이 흘러 일을 거의 못 하고 `ABORTED`로 끝납니다.
 - 서버와 같게 스키마를 검증만 하려면 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate`를 함께 넘기세요(로컬 설정은 `update`).
-
-### 알려진 문제
-
-- 예매처 URL이 255자를 넘는 공연(예: `PF300163`)은 `performance_ticketing_sites.url` 컬럼 길이 때문에 저장에 실패합니다. 그래서 결과가 매일 `PARTIAL`, `실패: 1건`으로 남습니다. 컬럼 확장(스키마 변경)은 후속 작업으로 진행할 예정입니다.
 
 ## 알아두면 좋은 점
 
