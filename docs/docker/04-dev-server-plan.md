@@ -177,7 +177,10 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - 서버 밖에서 확인: `showmoa-dev`·`showmoa` 모두 `34.22.88.208`. 22는 열림, 80·443은 열려 있으나 아직 받는 프로그램이 없음(`Connection refused`), 5432·6379·8080은 방화벽에서 막힘(`timed out`).
 - 배포 키: 조직 정책(`deploy_keys_enabled_for_repositories`)이 꺼져 있어 등록이 실패했다. 조직 admin 승인으로 이 값만 켜고, 서버 키를 **읽기 전용**으로 등록했다(`findtheatre-dev-server`).
 - 저장소: `/opt/findtheatre/repo`에 clone했다. 배포 브랜치 `chore/dev-server-deploy`, 커밋 `4332595`. 앞으로 갱신은 `git pull --ff-only`로 한다.
-- 남은 일: 환경 파일 확인 출력, DB·캐시 기동, 스키마 적용과 적용 기록.
+- 환경 파일: 서버에서 비밀값을 생성해 만들었다. `-rw------- root root`, 저장소 경로에 `.env` 없음. 외부 서비스 키는 5단계 전에 채운다.
+- DB·캐시 기동: 두 컨테이너 healthy. `127.0.0.1:5432`·`127.0.0.1:6379`에만 열림. Valkey는 비밀번호 없는 요청에 `NOAUTH`.
+- **첫 스키마 적용이 실패했다**(`duplicate key value ... (extname)=(postgis)`, 종료 코드 3, 전체 롤백). 원인은 healthcheck였다. 새 볼륨을 초기화할 때 이미지는 소켓만 받는 임시 서버를 띄워 PostGIS 확장을 설치하는데, 소켓으로 확인하는 `pg_isready`가 이 임시 서버에도 healthy로 판정했다. 그래서 초기화가 끝나기 전에 스키마를 적용해 확장 생성이 겹쳤다. 로컬에서 새 볼륨으로 재 보니, 소켓 방식은 초기화 완료보다 약 8초 먼저 healthy가 됐고, TCP 방식(`pg_isready -h 127.0.0.1`)은 초기화 완료 뒤에 healthy가 됐다. 기본 `docker-compose.yml`의 healthcheck를 TCP로 바꾸고, 서버와 같은 순서(`up --wait` 직후 적용)로 로컬에서 적용이 성공하는 것을 확인했다. 이 문제는 첫 기동 때 앱에도 같은 방식으로 생길 수 있었다(앱은 DB가 healthy가 된 뒤 시작한다).
+- 남은 일: healthcheck 수정 반영 후 스키마 재적용과 적용 기록.
 
 ## 4단계. 첫 데이터 복사
 

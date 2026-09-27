@@ -17,7 +17,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # TCP(-h 127.0.0.1)로 확인한다. 새 볼륨을 초기화하는 동안 뜨는 임시 서버는 소켓으로만 받으므로,
+      # 소켓으로 확인하면 PostGIS 확장 설치가 끝나기 전에 healthy가 된다(스키마 적용이 확장 생성과 충돌함).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
