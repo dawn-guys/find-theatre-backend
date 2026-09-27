@@ -13,16 +13,19 @@
 
 ## 도메인 그룹
 
-Swagger UI 우측 상단 드롭다운에서 자기 도메인 그룹만 골라서 보면 됩니다. `SwaggerGroupConfig`에 등록되어 있습니다.
+Swagger UI 우측 상단 드롭다운에서 그룹을 골라서 보면 됩니다. 그룹은 사용 흐름별로 나뉘어 있고, `SwaggerGroupConfig`에 등록되어 있습니다.
 
 | 그룹 | 경로 프리픽스 |
 | --- | --- |
-| 01. 인증/KOPIS | `/api/auth/**`, `/api/internal/kopis/**` |
-| 02. User/Performance | `/api/users/**`, `/api/performances/**` |
-| 03. Wishlist/캘린더 | `/api/wishlists/**`, `/api/calendar/**` |
-| 04. Theatre/지도 | `/api/theatres/**` |
+| 00. 전체 | `/api/**` |
+| 01. 인증·회원 | `/api/auth/**`, `/api/email/**`, `/api/users/**` |
+| 02. 공연 | `/api/performances/**` |
+| 03. 극장·지도 | `/api/theatres/**` |
+| 04. 찜 | `/api/wishlists/**` |
 
-**컨트롤러 경로가 이 프리픽스와 안 맞으면 어떤 그룹에도 안 잡혀서 Swagger UI에 안 보입니다.** "내 API가 안 보여요"라는 문제가 생기면 `@RequestMapping` 경로부터 확인하세요. 새 도메인이 추가되면 `SwaggerGroupConfig`에 그룹을 새로 만들거나 기존 그룹의 `pathsToMatch`를 늘리면 됩니다.
+이메일 인증 → 회원가입 → 로그인은 모두 "01. 인증·회원" 한 그룹에서 순서대로 호출할 수 있습니다.
+
+**컨트롤러 경로가 01~04의 프리픽스와 안 맞으면 "00. 전체"에만 나오고 흐름별 그룹에는 안 보입니다.** "내 API가 그룹에 안 보여요"라는 문제가 생기면 `@RequestMapping` 경로부터 확인하세요. 새 도메인이 추가되면 `SwaggerGroupConfig`에 그룹을 새로 만들거나 기존 그룹의 `pathsToMatch`를 늘리면 됩니다.
 
 ## 컨트롤러 작성 규칙 (필수 최소한)
 
