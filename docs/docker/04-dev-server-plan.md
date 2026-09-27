@@ -45,7 +45,7 @@
 2. 실행 전 병합 결과를 확인한다: `sudo docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml config`. 각 서비스의 `ports`에 `host_ip: 127.0.0.1` 항목만 있어야 한다. 출력에 비밀번호가 포함되므로 공유하지 않는다.
 3. 실행한다: `sudo docker compose --env-file /etc/findtheatre/app.env -f docker-compose.yml -f docker-compose.server.yml up -d`.
 4. 새 볼륨에 03의 `000_schema.sql`을 03의 적용 명령(`ON_ERROR_STOP`, `--single-transaction`)으로 적용한다.
-5. **백업은 팀 결정 사항이다.** KOPIS 재적재로 복구되는 것은 공연·극장 데이터뿐이고, 적재 기간도 코드에 2026-09-15~10-15로 고정돼 있다. 테스트 계정·찜·수작업 데이터는 복구되지 않는다.
+5. **백업은 팀 결정 사항이다.** 공연·극장 데이터는 KOPIS 매일 동기화가 다시 채운다(빈 DB 기준 이틀쯤. 첫 서버는 로컬 Docker DB에서 복사하기로 함, `docs/kopis-daily-sync-plan.md` 후속 과제 7). 테스트 계정·찜·수작업 데이터는 복구되지 않는다.
    - 이 데이터를 모두 버려도 된다는 팀 결정이 있으면 정기 백업을 생략한다.
    - 결정 전까지는 매일 `pg_dump`를 실행해 서버 안의 별도 경로에 며칠분 보관하는 간단한 백업을 기본으로 둔다.
 

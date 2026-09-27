@@ -14,7 +14,7 @@
 
 ## 변수 목록
 
-"필수"는 값이 없으면 앱이 시작되지 않는다는 뜻이다. "기능 사용 시"는 비워도 앱은 뜨지만 해당 기능이 동작하지 않는다.
+"필수"는 값이 없으면 앱이 시작되지 않는다는 뜻이다. "서버 필수"는 dev·prod 서버에서 값이 없으면 앱이 시작되지 않는다는 뜻이다(로컬은 기본값이 있거나 비워도 된다). "기능 사용 시"는 비워도 앱은 뜨지만 해당 기능이 동작하지 않는다.
 
 ### DB·캐시
 
@@ -43,11 +43,11 @@
 
 OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계에서 실패하므로, 소셜 로그인을 쓰지 않는 로컬에서도 값이 있어야 한다.
 
-### 외부 서비스 (기능 사용 시)
+### 외부 서비스
 
 | 변수 | 비밀 | 필수 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `KOPIS_API_KEY` | 예 | 기능 사용 시 | 빈 값 | KOPIS 공연 데이터 적재 |
+| `KOPIS_API_KEY` | 예 | 서버 필수 | 빈 값 | KOPIS 공연 데이터. 서버는 매일 동기화로 공연을 채우므로 반드시 필요하고, 시작할 때 키를 확인해 없거나 KOPIS가 키 오류를 돌려주면 시작하지 않는다(KOPIS 장애 시에는 경고만). 로컬은 적재할 때만 필요([KOPIS 가이드](../kopis-import-guide.md)) |
 | `MAIL_USERNAME` | 예 | 기능 사용 시 | 빈 값 | 이메일 인증·비밀번호 찾기용 SMTP 계정 |
 | `MAIL_PASSWORD` | 예 | 기능 사용 시 | 빈 값 | SMTP 앱 비밀번호 |
 | `NAVER_MAP_CLIENT_ID` | 예 | 기능 사용 시 | 빈 값 | 네이버 지도(NCP Maps) |
@@ -64,7 +64,7 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | `./gradlew bootRun` | `local`이 자동 지정된다. 다른 프로필은 `--args='--spring.profiles.active=local,kopis-import'`처럼 넘긴다 |
 | VS Code | `.vscode/settings.json`의 `java.debug.settings.vmArgs`(`-Dspring.profiles.active=local`)로 자동 지정 |
 | IntelliJ | 실행 구성의 Active profiles에 `local`을 지정한다 |
-| `@SpringBootTest` 테스트 | `@ActiveProfiles("local")` |
+| 테스트 | `build.gradle`의 `test` 태스크가 `local,test`를 지정한다. DB에 붙는 테스트 클래스에는 IDE 실행을 위해 `@ActiveProfiles({"local", "test"})`를 붙인다([테스트 DB 가이드](../test-db-guide.md)) |
 | 서버 jar | systemd `ExecStart`에 `--spring.profiles.active=dev` 또는 `prod` |
 
 `.env`에 `SPRING_PROFILES_ACTIVE`를 적어도 프로필은 켜지지 않는다. 이 이름 변환은 OS 환경변수에만 적용된다.

@@ -127,7 +127,8 @@ chore: springdoc-openapi 버전 업데이트
 - [로컬 개발 환경 설정 가이드](docs/docker/local-setup-guide.md)
 - [환경변수와 프로필](docs/docker/configuration.md)
 - [실행 환경 구성 문서 모음 (로컬·개발·운영)](docs/docker/README.md)
-- [KOPIS 공연 데이터 로컬 적재 가이드](docs/kopis-import-guide.md)
+- [KOPIS 공연 데이터 적재·동기화 가이드](docs/kopis-import-guide.md) — 로컬 적재, 개발·운영 서버 매일 동기화
+- [테스트 DB 가이드](docs/test-db-guide.md) — `./gradlew build` 전에 한 번 테스트 DB 준비 필요
 
 상세 문서는 팀 Notion에서 관리합니다.
 

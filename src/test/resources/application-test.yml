@@ -1,0 +1,15 @@
+# 테스트 전용 설정. build.gradle의 test 태스크와 DB 연동 테스트 클래스가 local,test 프로필로 실행한다.
+# 호스트·포트는 .env의 DB_HOST·DB_PORT(개발 DB와 같은 PostgreSQL)를 쓰고, DB 이름·계정은 개발 DB(DB_NAME 등) 대신
+# 테스트 전용 DB·계정을 명시한다.
+# 준비 방법: scripts/local-test-db-setup.sql 참고
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${TEST_DB_NAME:findtheatre_test}
+    username: ${TEST_DB_USERNAME:findtheatre_test}
+    password: ${TEST_DB_PASSWORD:findtheatre_test}
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop # 테스트 DB에는 지켜야 할 데이터가 없다.
+
+# DB 외의 설정(JWT, 소셜 로그인, 메일 등)은 공통 설정이 .env에서 읽은 값과 local 프로필 기본값을 그대로 쓴다.

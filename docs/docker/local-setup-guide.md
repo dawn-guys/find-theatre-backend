@@ -156,6 +156,8 @@ docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction -U fin
 
 `FindTheatreApplicationTests`는 전체 애플리케이션을 띄우므로 `.env`와 실행 중인 DB·Valkey(`docker compose up -d`)가 필요합니다.
 
+테스트는 개발 DB가 아니라 같은 Postgres 안의 테스트 전용 DB를 씁니다. 처음 한 번 준비가 필요합니다: [테스트 DB 가이드](../test-db-guide.md)
+
 ## 문제 해결
 
 | 증상 | 원인 / 해결 |
