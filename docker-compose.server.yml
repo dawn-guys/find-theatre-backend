@@ -3,18 +3,28 @@
 # postgres·redis의 ports는 여기서 다시 정의하지 않는다(목록이 합쳐져 의도하지 않은 바인딩이 생긴다).
 # 설명: docs/docker/04-dev-server-plan.md, docs/docker/configuration.md
 
+# 컨테이너 로그가 디스크를 채우지 않게 서비스마다 10MB x 3개까지만 보관한다(docker logs로 보는 로그).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     restart: unless-stopped
+    logging: *default-logging
 
   redis:
     restart: unless-stopped
+    logging: *default-logging
 
   app:
     build: .
     image: findtheatre-app:latest
     container_name: findtheatre-app
     restart: unless-stopped
+    logging: *default-logging
     env_file: ${APP_ENV_FILE:-/etc/findtheatre/app.env}
     environment:
       # 아래 값은 환경 파일보다 우선한다.
@@ -38,6 +48,7 @@ services:
     image: caddy:2.11.4
     container_name: findtheatre-caddy
     restart: unless-stopped
+    logging: *default-logging
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?환경 파일에 APP_DOMAIN이 필요합니다}
     ports:

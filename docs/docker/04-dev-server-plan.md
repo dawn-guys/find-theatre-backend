@@ -32,6 +32,7 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 | 개발 서버용 프론트 주소(`APP_CORS_ALLOWED_ORIGINS`, `APP_OAUTH2_REDIRECT_URI`) | 3단계 환경 파일(정해지지 않았으면 임시값), 5단계 로그인 확인 | 프론트 담당 |
 | 개발 서버 백업을 생략해도 되는지 | 6단계 | 팀 |
 | 서버 SSH 접근 인원과 배포 담당 | 6단계 가이드 | 팀 |
+| 알림 받을 곳(Slack·메일)과 외부 감시 서비스 | 7단계 | 팀 |
 
 ## 진행 방식
 
@@ -128,6 +129,12 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - `deploy/compose.sh`는 프로젝트 이름을 `findtheatre`로 고정한다. 고정하지 않으면 clone한 폴더 이름(예: `repo`)이 볼륨·네트워크 이름이 된다.
 - `.gitattributes`에 `*.sh text eol=lf`를 추가했다. Windows에서 체크아웃해도 스크립트 줄바꿈이 깨지지 않게 하기 위해서다.
 - Caddy 이미지는 `caddy:2.11.4`로 고정했다.
+
+**2단계 검토 반영 (2026-09-27)**
+
+- **로그 용량 제한:** 네 서비스 모두 `json-file` 로그를 10MB × 3개까지만 보관한다(`x-logging` 공통 설정). 제한이 없으면 컨테이너 로그가 디스크를 계속 채운다.
+- **환경변수 충돌 검사:** `deploy/compose.sh`는 셸에 Compose가 치환하는 변수(`DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_PORT`, `REDIS_PASSWORD`, `REDIS_PORT`, `APP_DOMAIN`)가 있으면 실행하지 않고 멈춘다. 셸에 `DB_PASSWORD`가 있을 때 종료 코드 1, 없을 때 정상 진행하는 것을 확인했다(macOS bash 3.2).
+- 모니터링은 7단계로 따로 두고 04의 완료 조건으로 삼는다.
 
 ## 3단계. 서버 준비와 DB·캐시 기동
 
@@ -229,6 +236,27 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - [ ] 비밀번호를 한 번 바꾼 뒤에도 앱이 정상 연결된다.
 - [ ] 저장소에 커밋된 서버 설정에 비밀값이 없다.
 - [ ] 가이드만 보고 다른 팀원이 코드 갱신 배포를 할 수 있다.
+
+## 7단계. 감시와 알림
+
+**목표:** 서버, 매일 동기화, 백업이 멈추면 사람이 로그를 보지 않아도 알 수 있다. **04는 이 단계까지 마쳐야 완료로 본다.**
+
+**변경 파일:** `build.gradle`(Actuator), `application.yml`, `SecurityConfig`(상태 경로 공개), `docker-compose.server.yml`(앱 healthcheck), `deploy/` 백업·배포 스크립트
+
+**할 일**
+
+1. **상태 확인 경로.** Spring Boot Actuator를 추가하고 `health`만 공개한다. 외부 응답에는 `UP`/`DOWN`만 보이고 세부 정보는 숨긴다. DB·Valkey 연결이 끊기면 `DOWN`(503)이 된다. 6단계 배포 스크립트의 성공 판정과 앱 컨테이너의 Compose healthcheck도 이 경로를 쓴다. 공통 설정과 보안 설정을 바꾸는 코드 변경이라 PR로 리뷰받는다.
+2. **외부 접속 감시.** 서버 밖의 무료 감시 서비스(예: UptimeRobot)가 `https://showmoa-dev.duckdns.org/actuator/health`를 5분마다 확인하고, 실패하면 알린다. 서버 안에서 서버를 감시하면 서버가 통째로 멈췄을 때 알림도 함께 멈추므로 밖에서 본다.
+3. **동기화·백업 누락 알림.** 매일 동기화 결과가 `SUCCESS`가 아니거나 백업이 실패하면 알린다. "실패했다"뿐 아니라 "돌지 않았다"도 잡아야 하므로, 작업이 끝날 때 감시 서비스에 신호를 보내고 정해진 시간 안에 신호가 오지 않으면 알리는 방식(heartbeat)을 우선 검토한다. `docs/kopis-daily-sync-plan.md`의 범위 밖 항목 "실패 알림(Slack 등)"을 여기서 다룬다.
+4. 알림을 받을 곳(팀 Slack, 메일 등)과 감시 서비스는 팀이 정한다.
+
+**확인 체크리스트**
+
+- [ ] 외부에서 `/actuator/health`가 200과 `UP`만 돌려주고, 다른 Actuator 경로는 응답하지 않는다.
+- [ ] DB 컨테이너를 멈추면 `health`가 503 `DOWN`이 되고, 다시 켜면 `UP`으로 돌아온다.
+- [ ] 앱 컨테이너를 멈추면 외부 감시가 정해진 시간 안에 알림을 보낸다.
+- [ ] 동기화 결과를 일부러 실패시키거나 신호를 보내지 않으면 알림이 온다. 백업도 같다.
+- [ ] 배포 스크립트와 앱 healthcheck가 `/actuator/health`를 쓴다.
 
 ## 진행 상황
 
