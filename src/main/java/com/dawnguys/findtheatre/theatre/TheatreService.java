@@ -47,12 +47,7 @@ public class TheatreService {
 		validateCoordinate(lat, lng);
 		validateBounds(swLat, swLng, neLat, neLng);
 		
-		List<Theatre> theatres;
-		if (lat != null && lng != null) {
-			theatres = theatreRepository.findByBoundsOrderByDistance(swLat, neLat, swLng, neLng, lat, lng);
-		} else {
-			theatres = theatreRepository.findByLatitudeBetweenAndLongitudeBetween(swLat, neLat, swLng, neLng);
-		}
+		List<Theatre> theatres = theatreRepository.findByBoundsOrderByDistance(swLat, neLat, swLng, neLng, lat, lng);
 		
 		return buildMapResponses(theatres);
 	}
