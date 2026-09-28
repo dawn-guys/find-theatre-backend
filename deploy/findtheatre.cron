@@ -1,0 +1,6 @@
+# 서버 예약 작업. 설치: sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre
+# 시각은 서버 시간대(KST) 기준이다. KOPIS 동기화(prod 04:00, dev 06:00)보다 먼저 백업한다.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+30 3 * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/backup.sh >>/var/log/findtheatre/backup.log 2>&1
