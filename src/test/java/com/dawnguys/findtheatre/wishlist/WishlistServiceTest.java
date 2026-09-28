@@ -16,6 +16,7 @@ import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import com.dawnguys.findtheatre.wishlist.dto.WishlistItemProjection;
+import com.dawnguys.findtheatre.wishlist.dto.WishlistItemResponse;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -102,15 +103,54 @@ class WishlistServiceTest {
 	}
 
 	@Test
-	void 찜하지_않은_공연을_취소하면_404다() {
-		// given
+	void 찜하지_않은_공연을_취소하면_404_WISHLIST_NOT_FOUND다() {
+		// given: 공연은 있지만 찜한 적이 없다.
 		when(wishlistRepository.findByUserIdAndPerformanceId(USER_ID, PERFORMANCE_ID)).thenReturn(Optional.empty());
+		when(performanceRepository.existsById(PERFORMANCE_ID)).thenReturn(true);
 
 		// when & then
 		assertThatThrownBy(() -> wishlistService.removeWishlist(USER_ID, PERFORMANCE_ID))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).getErrorCode())
 				.isEqualTo(ErrorCode.WISHLIST_NOT_FOUND);
+	}
+
+	@Test
+	void 없는_공연의_찜을_취소하면_404_PERFORMANCE_NOT_FOUND다() {
+		// given: 프론트가 낙관적 업데이트를 되돌려야 하는 경우라 위와 구분해야 한다.
+		when(wishlistRepository.findByUserIdAndPerformanceId(USER_ID, PERFORMANCE_ID)).thenReturn(Optional.empty());
+		when(performanceRepository.existsById(PERFORMANCE_ID)).thenReturn(false);
+
+		// when & then
+		assertThatThrownBy(() -> wishlistService.removeWishlist(USER_ID, PERFORMANCE_ID))
+				.isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).getErrorCode())
+				.isEqualTo(ErrorCode.PERFORMANCE_NOT_FOUND);
+	}
+
+	@Test
+	void 찜을_추가하면_방금_만든_찜_항목을_돌려준다() {
+		// given: 프론트가 재조회 없이 목록에 끼워 넣을 수 있어야 한다.
+		Performance performance = performance(TODAY.minusDays(1), TODAY.plusDays(1));
+		when(performanceRepository.findById(PERFORMANCE_ID)).thenReturn(Optional.of(performance));
+		when(wishlistRepository.existsByUserIdAndPerformanceId(USER_ID, PERFORMANCE_ID)).thenReturn(false);
+		when(userRepository.findById(USER_ID)).thenReturn(Optional.of(new User("a@example.com", "encoded")));
+		when(wishlistRepository.saveAndFlush(any())).thenAnswer(invocation -> {
+			Wishlist saved = invocation.getArgument(0);
+			// 실제로는 JPA 감사가 넣는 값이다.
+			ReflectionTestUtils.setField(saved, "createdAt", LocalDateTime.of(2026, 9, 28, 10, 0));
+			return saved;
+		});
+
+		// when
+		WishlistItemResponse response = wishlistService.addWishlist(USER_ID, PERFORMANCE_ID);
+
+		// then
+		assertThat(response.performanceId()).isEqualTo(PERFORMANCE_ID);
+		assertThat(response.status()).isEqualTo(PerformanceStatus.ONGOING);
+		assertThat(response.isWished()).isTrue();
+		assertThat(response.wishedAt()).isEqualTo(
+				LocalDateTime.of(2026, 9, 28, 10, 0).atZone(PerformanceStatus.ZONE).toOffsetDateTime());
 	}
 
 	@Test

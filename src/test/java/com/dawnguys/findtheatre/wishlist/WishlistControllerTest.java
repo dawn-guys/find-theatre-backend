@@ -132,9 +132,15 @@ class WishlistControllerTest {
 	void 찜_추가는_201_중복은_409_없는_공연은_404다() throws Exception {
 		Performance performance = performance("PF-201", TODAY, TODAY.plusDays(1), false);
 
+		// 201 본문은 찜 목록 항목과 같은 스키마다. 프론트가 이걸 그대로 목록에 끼워 넣는다.
 		mockMvc.perform(asUser(post("/api/performances/{id}/wishlist", performance.getId()), user))
 				.andExpect(status().isCreated())
-				.andExpect(content().string(""));
+				.andExpect(jsonPath("$.performanceId").value(performance.getId()))
+				.andExpect(jsonPath("$.name").value("PF-201"))
+				.andExpect(jsonPath("$.status").value("ONGOING"))
+				.andExpect(jsonPath("$.isWished").value(true))
+				.andExpect(jsonPath("$.wished").doesNotExist())
+				.andExpect(jsonPath("$.wishedAt").exists());
 
 		mockMvc.perform(asUser(post("/api/performances/{id}/wishlist", performance.getId()), user))
 				.andExpect(status().isConflict())
@@ -160,6 +166,24 @@ class WishlistControllerTest {
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.type").value("https://showmoa.app/errors/wishlist-not-found"))
 				.andExpect(jsonPath("$.detail").value("찜하지 않은 공연입니다."));
+	}
+
+	/**
+	 * 프론트가 낙관적 업데이트를 되돌릴지 판단하려면 두 404를 type으로 구분할 수 있어야 한다.
+	 * 이미 찜이 없는 것(되돌리지 않음)과 공연 자체가 없는 것(되돌림)은 다른 상황이다.
+	 */
+	@Test
+	void 찜_취소_404는_이미_찜이_없는_경우와_공연이_없는_경우를_type으로_구분한다() throws Exception {
+		Performance performance = performance("PF-404-SPLIT", TODAY, TODAY.plusDays(1), false);
+
+		mockMvc.perform(asUser(delete("/api/performances/{id}/wishlist", performance.getId()), user))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.type").value("https://showmoa.app/errors/wishlist-not-found"));
+
+		mockMvc.perform(asUser(delete("/api/performances/{id}/wishlist", 99999999L), user))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.type").value("https://showmoa.app/errors/performance-not-found"))
+				.andExpect(jsonPath("$.detail").value("존재하지 않는 공연입니다."));
 	}
 
 	@Test

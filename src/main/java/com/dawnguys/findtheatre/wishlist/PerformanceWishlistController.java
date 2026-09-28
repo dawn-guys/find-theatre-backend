@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.wishlist;
 
 import com.dawnguys.findtheatre.config.SwaggerConfig;
+import com.dawnguys.findtheatre.wishlist.dto.WishlistItemResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -36,10 +37,27 @@ public class PerformanceWishlistController {
 	private final WishlistService wishlistService;
 
 	@Operation(summary = "찜 추가",
-			description = "성공 시 201(본문 없음). 공연이 없으면 404, 이미 찜한 공연이면 409. 종료된 공연도 찜할 수 있다. "
-					+ "프론트가 낙관적 업데이트를 쓰지 않으므로 409를 성공으로 뭉개지 않는다.")
-	@ApiResponse(responseCode = "201", description = "찜 추가 성공 (본문 없음)",
-			content = @Content)
+			description = "성공 시 201, 본문에 방금 만든 찜 항목(찜 목록과 같은 모양)을 담아 준다. 재조회 없이 목록에 끼워 넣을 수 있다. "
+					+ "공연이 없으면 404, 이미 찜한 공연이면 409다. 종료된 공연도 찜할 수 있다.\n\n"
+					+ "낙관적 업데이트를 쓸 때: **409는 되돌리지 않아도 된다.** 이미 찜한 상태라는 뜻이라 "
+					+ "원하는 결과가 이미 달성돼 있다(더블 탭이나 다른 기기에서 먼저 찜한 경우). "
+					+ "되돌려야 하는 건 404(공연 없음)와 401뿐이다. "
+					+ "서버는 409를 200으로 뭉개지 않고 그대로 내려주므로, 어느 쪽인지 프론트가 구분할 수 있다.")
+	@ApiResponse(responseCode = "201", description = "찜 추가 성공. 본문은 찜 목록 항목과 같은 스키마다.",
+			content = @Content(mediaType = "application/json",
+					schema = @Schema(implementation = WishlistItemResponse.class),
+					examples = @ExampleObject(value = """
+							{
+							  "performanceId": 12,
+							  "name": "레미제라블",
+							  "posterUrl": "https://www.kopis.or.kr/upload/pfmPoster/PF_PF123456_240101.jpg",
+							  "genre": "뮤지컬",
+							  "status": "ONGOING",
+							  "startDate": "2026-09-01",
+							  "endDate": "2026-12-31",
+							  "wishedAt": "2026-09-29T03:16:16+09:00",
+							  "isWished": true
+							}""")))
 	@ApiResponse(responseCode = "400", description = "performanceId가 숫자가 아님",
 			content = @Content(mediaType = "application/problem+json",
 					schema = @Schema(implementation = ProblemDetail.class),
@@ -85,16 +103,19 @@ public class PerformanceWishlistController {
 							  "instance": "/api/performances/12/wishlist"
 							}""")))
 	@PostMapping
-	public ResponseEntity<Void> addWishlist(
+	public ResponseEntity<WishlistItemResponse> addWishlist(
 			@AuthenticationPrincipal Long userId,
 			@PathVariable Long performanceId) {
-		wishlistService.addWishlist(userId, performanceId);
-		return ResponseEntity.status(HttpStatus.CREATED).build();
+		return ResponseEntity.status(HttpStatus.CREATED)
+				.body(wishlistService.addWishlist(userId, performanceId));
 	}
 
 	@Operation(summary = "찜 취소",
-			description = "찜 목록의 하트 해제, 상세 페이지의 좋아요 취소에 쓴다. 성공 시 204(본문 없음), "
-					+ "찜하지 않은 공연이면 404. 종료된 공연도 취소할 수 있다.")
+			description = "찜 목록의 하트 해제, 상세 페이지의 좋아요 취소에 쓴다. 성공 시 204(본문 없음). "
+					+ "종료된 공연도 취소할 수 있다.\n\n"
+					+ "404는 type으로 두 경우를 구분한다. `wishlist-not-found`는 이미 찜이 없는 것이라 "
+					+ "**낙관적 업데이트를 되돌리지 않아도 된다**(원하는 결과가 이미 달성됨). "
+					+ "`performance-not-found`는 공연 자체가 없는 것이라 되돌리고 오류를 알려야 한다.")
 	@ApiResponse(responseCode = "204", description = "찜 취소 성공 (본문 없음)",
 			content = @Content)
 	@ApiResponse(responseCode = "400", description = "performanceId가 숫자가 아님",
@@ -112,17 +133,27 @@ public class PerformanceWishlistController {
 							  "instance": "/api/performances/12/wishlist"
 							}""")))
 	@ApiResponse(responseCode = "404",
-			description = "찜하지 않은 공연. 찜 내역 기준으로 조회하므로 공연이 없을 때도 같은 응답이다.",
+			description = "type으로 구분한다. wishlist-not-found(이미 찜이 없음, 되돌리지 않아도 됨) / "
+					+ "performance-not-found(공연 자체가 없음, 되돌려야 함)",
 			content = @Content(mediaType = "application/problem+json",
 					schema = @Schema(implementation = ProblemDetail.class),
-					examples = @ExampleObject(value = """
-							{
-							  "type": "https://showmoa.app/errors/wishlist-not-found",
-							  "title": "Wishlist Not Found",
-							  "status": 404,
-							  "detail": "찜하지 않은 공연입니다.",
-							  "instance": "/api/performances/12/wishlist"
-							}""")))
+					examples = {
+							@ExampleObject(name = "이미 찜이 없음", value = """
+									{
+									  "type": "https://showmoa.app/errors/wishlist-not-found",
+									  "title": "Wishlist Not Found",
+									  "status": 404,
+									  "detail": "찜하지 않은 공연입니다.",
+									  "instance": "/api/performances/12/wishlist"
+									}"""),
+							@ExampleObject(name = "공연 자체가 없음", value = """
+									{
+									  "type": "https://showmoa.app/errors/performance-not-found",
+									  "title": "Performance Not Found",
+									  "status": 404,
+									  "detail": "존재하지 않는 공연입니다.",
+									  "instance": "/api/performances/99999/wishlist"
+									}""")}))
 	@DeleteMapping
 	public ResponseEntity<Void> removeWishlist(
 			@AuthenticationPrincipal Long userId,
