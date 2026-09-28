@@ -1,5 +1,7 @@
 package com.dawnguys.findtheatre.performance;
 
+import com.dawnguys.findtheatre.common.exception.BusinessException;
+import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Path;
@@ -18,17 +20,17 @@ public class PerformanceSpecification {
 
             if (condition.keyword() != null && !condition.keyword().isBlank()) {
                 String normalizedKeyword = condition.keyword().replaceAll("\\s+", "");
+                String escapedKeyword = escapeLikePattern(normalizedKeyword);
                 predicates.add(cb.like(
                         cb.function("REPLACE", String.class, root.get("name"), cb.literal(" "), cb.literal("")),
-                        "%" + normalizedKeyword + "%"));
+                        "%" + escapedKeyword + "%",
+                        '\\'));
             }
 
             if (condition.genres() != null && !condition.genres().isEmpty()) {
                 predicates.add(root.get("genre").in(condition.genres()));
             }
 
-            // area/district는 Performance 자체 필드가 아니라 연관된 Theatre의 sido/gugun을 기준으로 검색한다.
-            // 두 조건이 같은 소스(Theatre)에서 나와야 "시/도 선택 -> 그 안의 구만 필터링" 같은 계층 관계가 항상 일치한다.
             if (condition.areas() != null && !condition.areas().isEmpty()) {
                 predicates.add(root.get("theatre").get("sido").in(condition.areas()));
             }
@@ -37,11 +39,8 @@ public class PerformanceSpecification {
                 predicates.add(root.get("theatre").get("gugun").in(condition.districts()));
             }
 
-            // performances.state는 KOPIS 적재 시점 값이라 시간이 지나면 실제 상태와 어긋난다(PerformanceStatus
-            // 참고).
-            // 그래서 DB 컬럼과 비교하지 않고, "오늘 날짜 vs 공연 기간"을 쿼리 조건으로 직접 계산한다.
             if (condition.state() != null && !condition.state().isBlank()) {
-                predicates.add(statusPredicate(root, cb, PerformanceStatus.valueOf(condition.state().toUpperCase())));
+                predicates.add(statusPredicate(root, cb, parseStatus(condition.state())));
             }
 
             if (condition.startDate() != null) {
@@ -54,6 +53,23 @@ public class PerformanceSpecification {
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    // 키워드에 포함된 LIKE 와일드카드(%, _, \)를 이스케이프해 의도치 않은 매칭을 방지한다.
+    // (TheatreService.escapeLikePattern과 동일한 로직 - 추후 공용 유틸로 추출 고려)
+    private static String escapeLikePattern(String keyword) {
+        return keyword
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    private static PerformanceStatus parseStatus(String state) {
+        try {
+            return PerformanceStatus.valueOf(state.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.INVALID_PERFORMANCE_STATE);
+        }
     }
 
     private static Predicate statusPredicate(Root<Performance> root, CriteriaBuilder cb, PerformanceStatus status) {

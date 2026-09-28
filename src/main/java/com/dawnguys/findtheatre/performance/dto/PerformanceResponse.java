@@ -5,6 +5,7 @@ import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.performance.TicketingSite;
 import com.dawnguys.findtheatre.theatre.Theatre;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -17,6 +18,7 @@ public record PerformanceResponse(
         LocalDate startDate,
         LocalDate endDate,
         boolean openRun,
+        List<String> introImageUrls,
         String showTimeGuidance,
         String ageLimit,
         List<String> cast,
@@ -24,7 +26,7 @@ public record PerformanceResponse(
         TheatreInfo theatre,
         boolean isWished) {
     public static PerformanceResponse of(Performance performance, boolean isWished) {
-        boolean openRun = Boolean.TRUE.equals(performance.getOpenRun());
+        boolean openRun = performance.isOpenRun();
         return new PerformanceResponse(
                 performance.getId(),
                 performance.getName(),
@@ -38,6 +40,9 @@ public record PerformanceResponse(
                 performance.getStartDate(),
                 performance.getEndDate(),
                 openRun,
+                performance.getIntroImageUrls() == null
+                        ? List.of()
+                        : new ArrayList<>(performance.getIntroImageUrls()),
                 performance.getShowTimeGuidance(),
                 performance.getAgeLimit(),
                 parseCast(performance.getCast()),
