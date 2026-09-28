@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.config;
 
 import com.dawnguys.findtheatre.auth.AuthService;
+import com.dawnguys.findtheatre.auth.JwtAccessDeniedHandler;
 import com.dawnguys.findtheatre.auth.JwtAuthenticationEntryPoint;
 import com.dawnguys.findtheatre.auth.JwtAuthenticationFilter;
 import com.dawnguys.findtheatre.auth.JwtTokenProvider;
@@ -33,6 +34,7 @@ public class SecurityConfig {
         private final JwtTokenProvider jwtTokenProvider;
         private final AuthService authService;
         private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+        private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
         private final CustomOAuth2UserService customOAuth2UserService;
         private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
         private final OAuth2LoginFailureHandler oAuth2LoginFailureHandler;
@@ -109,8 +111,11 @@ public class SecurityConfig {
                                                 // 공연 조회는 비로그인 사용자도 가능해야 한다.
                                                 .requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
                                                 .anyRequest().authenticated())
+                                // 401·403은 필터 단계에서 끝나 @RestControllerAdvice를 타지 않는다. 두 핸들러가
+                                // RFC 9457 본문을 직접 쓰므로, 둘 다 등록해야 에러 형식이 통일된다.
                                 .exceptionHandling(exception -> exception
-                                                .authenticationEntryPoint(jwtAuthenticationEntryPoint))
+                                                .authenticationEntryPoint(jwtAuthenticationEntryPoint)
+                                                .accessDeniedHandler(jwtAccessDeniedHandler))
                                 .oauth2Login(oauth2 -> oauth2
                                                 .userInfoEndpoint(userInfo -> userInfo
                                                                 .userService(customOAuth2UserService))
