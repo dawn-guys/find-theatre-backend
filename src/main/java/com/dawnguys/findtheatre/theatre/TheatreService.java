@@ -25,54 +25,51 @@ import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-
-
-
-@Slf4j 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TheatreService {
 
-    private final TheatreRepository theatreRepository;
+	private final TheatreRepository theatreRepository;
 	private final PerformanceRepository performanceRepository;
 	private final GeocodingClient geocodingClient;
 
-
-
 	// 보여지는 화면에 표시할 극장을 가져옴
 	@Transactional(readOnly = true)
-	public List<TheatreMapResponse> getForMapInBounds(Double swLat, Double swLng, Double neLat, Double neLng, Double lat, Double lng) {
+	public List<TheatreMapResponse> getForMapInBounds(Double swLat, Double swLng, Double neLat, Double neLng,
+			Double lat, Double lng) {
 		validateCoordinate(swLat, swLng);
 		validateCoordinate(neLat, neLng);
 		validateCoordinate(lat, lng);
 		validateBounds(swLat, swLng, neLat, neLng);
-		
+
 		List<Theatre> theatres = theatreRepository.findByBoundsOrderByDistance(swLat, neLat, swLng, neLng, lat, lng);
-		
+
 		return buildMapResponses(theatres);
 	}
 
-
 	// 극장:[공연1],[공연2] 형식으로 그루핑된 데이터를 가지고 옴. 첫화면과 검색시 현재 사용자 위치정보기반으로 가장 가까운 극장 호출
 	private List<TheatreMapResponse> buildMapResponses(List<Theatre> theatres) {
-		List<Long> theatreIds = theatres.stream().map(Theatre::getId).toList(); 
+		List<Long> theatreIds = theatres.stream().map(Theatre::getId).toList();
 		LocalDate today = PerformanceStatus.today();
 
 		Map<Long, List<Performance>> performancesByTheatreId = performanceRepository
-			.findByTheatreIdIn(theatreIds).stream()
-			.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), today) == PerformanceStatus.ONGOING)
-			.collect(Collectors.groupingBy(p -> p.getTheatre().getId()));
+				.findByTheatreIdIn(theatreIds).stream()
+				.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()),
+						today) == PerformanceStatus.ONGOING)
+				.collect(Collectors.groupingBy(p -> p.getTheatre().getId()));
 
 		Long nearestTheatreId = theatres.isEmpty() ? null : theatres.get(0).getId();
-		
+
 		return theatres.stream()
-			.map(theatre -> TheatreMapResponse.of(
-				theatre,
-				performancesByTheatreId.getOrDefault(theatre.getId(), List.of()),
-				theatre.getId().equals(nearestTheatreId))).toList();
+				.map(theatre -> TheatreMapResponse.of(
+						theatre,
+						performancesByTheatreId.getOrDefault(theatre.getId(), List.of()),
+						theatre.getId().equals(nearestTheatreId)))
+				.toList();
 	}
-	
-	//티케팅사이트에 관련된 n+1 이슈 수정 코드(극장에 있는 티케팅사이트를 LAZY로 가져오는게 아닌 한번에 가져옴)
+
+	// 티케팅사이트에 관련된 n+1 이슈 수정 코드(극장에 있는 티케팅사이트를 LAZY로 가져오는게 아닌 한번에 가져옴)
 	@Transactional(readOnly = true)
 	public List<PerformanceResponse> getPerformancesByTheatre(Long theatreId) {
 		if (!theatreRepository.existsById(theatreId)) {
@@ -91,10 +88,11 @@ public class TheatreService {
 
 		if (keyword == null || keyword.isBlank()) {
 			throw new BusinessException(ErrorCode.EMPTY_KEYWORD);
-			
+
 		}
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
 		String escapeKeyword = escapeLikePattern(normalizedKeyword);
+
 		
 		//1순위 지역매칭
 		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(escapeKeyword, escapeKeyword);
@@ -142,14 +140,14 @@ public class TheatreService {
 
 	// 좌표 관련 에러코드
 	private void validateCoordinate(Double lat, Double lng) {
-		if (lat != null && (-90 > lat|| lat > 90)) {
+		if (lat != null && (-90 > lat || lat > 90)) {
 			throw new BusinessException(ErrorCode.INVALID_COORDINATE);
 		}
 		if (lng != null && (-180 > lng || lng > 180)) {
 			throw new BusinessException(ErrorCode.INVALID_COORDINATE);
 		}
 	}
-	
+
 	// 화면 좌표 관련 에러코드
 	private void validateBounds(Double swLat, Double swLng, Double neLat, Double neLng) {
 		if (swLat != null && neLat != null && swLat > neLat) {
@@ -157,15 +155,15 @@ public class TheatreService {
 		}
 		if (swLng != null && neLng != null && swLng > neLng) {
 			throw new BusinessException(ErrorCode.INVALID_BOUNDS);
-			
+
 		}
 	}
 
-	//키워드 관련 공격자 방어 필터 적용 
+	// 키워드 관련 공격자 방어 필터 적용
 	private String escapeLikePattern(String keyword) {
 		return keyword
-			.replace("\\", "\\\\")
-			.replace("%", "\\%")
-			.replace("_", "\\_");
+				.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
 	}
 }

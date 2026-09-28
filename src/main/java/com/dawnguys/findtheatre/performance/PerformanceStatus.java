@@ -18,11 +18,11 @@ public enum PerformanceStatus {
         return LocalDate.now(ZONE);
     }
 
-    public static PerformanceStatus of(LocalDate startDate, LocalDate endDate, LocalDate today) {
+    public static PerformanceStatus of(LocalDate startDate, LocalDate endDate, boolean openRun, LocalDate today) {
         if (today.isBefore(startDate)) {
             return UPCOMING;
         }
-        if (today.isAfter(endDate)) {
+        if (!openRun && today.isAfter(endDate)) {
             return ENDED;
         }
         return ONGOING;

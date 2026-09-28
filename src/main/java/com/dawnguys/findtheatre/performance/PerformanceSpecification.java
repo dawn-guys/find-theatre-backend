@@ -1,7 +1,11 @@
 package com.dawnguys.findtheatre.performance;
 
 import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
@@ -33,8 +37,11 @@ public class PerformanceSpecification {
                 predicates.add(root.get("theatre").get("gugun").in(condition.districts()));
             }
 
+            // performances.state는 KOPIS 적재 시점 값이라 시간이 지나면 실제 상태와 어긋난다(PerformanceStatus
+            // 참고).
+            // 그래서 DB 컬럼과 비교하지 않고, "오늘 날짜 vs 공연 기간"을 쿼리 조건으로 직접 계산한다.
             if (condition.state() != null && !condition.state().isBlank()) {
-                predicates.add(cb.equal(root.get("state"), condition.state()));
+                predicates.add(statusPredicate(root, cb, PerformanceStatus.valueOf(condition.state().toUpperCase())));
             }
 
             if (condition.startDate() != null) {
@@ -46,6 +53,23 @@ public class PerformanceSpecification {
             }
 
             return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    private static Predicate statusPredicate(Root<Performance> root, CriteriaBuilder cb, PerformanceStatus status) {
+        LocalDate today = PerformanceStatus.today();
+        Path<LocalDate> startDate = root.get("startDate");
+        Path<LocalDate> endDate = root.get("endDate");
+
+        Predicate started = cb.lessThanOrEqualTo(startDate, today);
+        Predicate notStarted = cb.greaterThan(startDate, today);
+        Predicate isOpenRun = cb.isTrue(cb.coalesce(root.get("openRun"), false));
+        Predicate endedByDate = cb.and(cb.not(isOpenRun), cb.lessThan(endDate, today));
+
+        return switch (status) {
+            case UPCOMING -> notStarted;
+            case ENDED -> cb.and(started, endedByDate);
+            case ONGOING -> cb.and(started, cb.not(endedByDate));
         };
     }
 }
