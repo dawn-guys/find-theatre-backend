@@ -22,6 +22,7 @@ import com.dawnguys.findtheatre.performance.PerformanceRepository;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
+import com.dawnguys.findtheatre.wishlist.WishlistRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -33,6 +34,7 @@ public class TheatreService {
 	private final TheatreRepository theatreRepository;
 	private final PerformanceRepository performanceRepository;
 	private final GeocodingClient geocodingClient;
+	private final WishlistRepository wishlistRepository;
 
 	// 보여지는 화면에 표시할 극장을 가져옴
 	@Transactional(readOnly = true)
@@ -70,15 +72,29 @@ public class TheatreService {
 	}
 
 	// 티케팅사이트에 관련된 n+1 이슈 수정 코드(극장에 있는 티케팅사이트를 LAZY로 가져오는게 아닌 한번에 가져옴)
+	/**
+	 * @param userId 로그인 사용자 id. 비로그인이면 null이고 isWished는 모두 false다.
+	 *               비로그인도 조회 가능한 API지만, 토큰을 보내면 공연 상세와 같은 기준으로 찜 여부를 채운다.
+	 */
 	@Transactional(readOnly = true)
-	public List<PerformanceResponse> getPerformancesByTheatre(Long theatreId) {
+	public List<PerformanceResponse> getPerformancesByTheatre(Long theatreId, Long userId) {
 		if (!theatreRepository.existsById(theatreId)) {
 			throw new BusinessException(ErrorCode.THEATRE_NOT_FOUND);
 		}
-		return performanceRepository.findByTheatreIdWithTicketingSites(theatreId).stream()
-				// 극장별 공연 목록은 비로그인도 조회 가능한 API라 찜 여부는 항상 false.
-				.map(performance -> PerformanceResponse.of(performance, false))
+		List<Performance> performances = performanceRepository.findByTheatreIdWithTicketingSites(theatreId);
+		Set<Long> wishedIds = findWishedIds(performances, userId);
+		return performances.stream()
+				.map(performance -> PerformanceResponse.of(performance, wishedIds.contains(performance.getId())))
 				.toList();
+	}
+
+	// 공연마다 exists를 호출하면 N+1이 된다. 공연 id를 모아 한 번의 쿼리로 찜 여부를 가져온다.
+	private Set<Long> findWishedIds(List<Performance> performances, Long userId) {
+		if (userId == null || performances.isEmpty()) {
+			return Set.of();
+		}
+		List<Long> performanceIds = performances.stream().map(Performance::getId).toList();
+		return new HashSet<>(wishlistRepository.findWishedPerformanceIds(userId, performanceIds));
 	}
 
 	// 지도 검색: 극장명/공연명/지역(시·구·군)에 매칭되는 극장을 동시에 찾아 합친 뒤 거리순 정렬.

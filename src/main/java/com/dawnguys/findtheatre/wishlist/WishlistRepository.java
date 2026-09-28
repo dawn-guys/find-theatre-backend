@@ -18,6 +18,14 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 	Optional<Wishlist> findByUserIdAndPerformanceId(Long userId, Long performanceId);
 
 	/**
+	 * 주어진 공연 중 이 사용자가 찜한 것만 골라낸다. 공연 목록 응답의 isWished를 채울 때, 공연마다
+	 * exists를 호출하면 N+1이 되므로 id를 모아 한 번에 조회한다.
+	 */
+	@Query("select w.performance.id from Wishlist w where w.user.id = :userId and w.performance.id in :performanceIds")
+	List<Long> findWishedPerformanceIds(@Param("userId") Long userId,
+			@Param("performanceIds") List<Long> performanceIds);
+
+	/**
 	 * 찜 목록. 종료되지 않은 공연(공연 중 + 공연 예정)이 먼저, 종료된 공연이 나중이고, 그룹 안에서는
 	 * 최근에 찜한 순이다. 같은 시각에 찜한 행이 있어도 페이지 경계가 흔들리지 않게 찜 id를 tie-breaker로 둔다.
 	 *
