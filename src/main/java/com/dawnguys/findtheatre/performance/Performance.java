@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OrderColumn;
@@ -30,7 +31,9 @@ import lombok.NoArgsConstructor;
 @Getter
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "performances")
+// 공연 기간으로 거르는 조회(검색 필터, KOPIS 재검증)가 전체 스캔으로 떨어지지 않게 한다.
+@Table(name = "performances",
+        indexes = @Index(name = "idx_performances_start_end_date", columnList = "start_date, end_date"))
 public class Performance extends BaseEntity {
 
     @Id

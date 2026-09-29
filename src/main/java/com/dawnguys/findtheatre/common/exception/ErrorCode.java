@@ -6,6 +6,11 @@ import org.springframework.http.HttpStatus;
 @Getter
 public enum ErrorCode {
 
+    // 요청 파라미터 (여러 도메인이 함께 쓴다)
+    INVALID_PAGE(HttpStatus.BAD_REQUEST, "page는 0 이상이어야 합니다."),
+    INVALID_PAGE_SIZE(HttpStatus.BAD_REQUEST, "size는 1 이상 50 이하여야 합니다."),
+    INVALID_MONTH_FORMAT(HttpStatus.BAD_REQUEST, "month는 yyyy-MM 형식이어야 합니다. 예: 2026-09"),
+
     // User
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 사용자입니다."),
@@ -19,7 +24,6 @@ public enum ErrorCode {
     // Wishlist
     WISHLIST_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 찜한 공연입니다."),
     WISHLIST_NOT_FOUND(HttpStatus.NOT_FOUND, "찜하지 않은 공연입니다."),
-    WISHLIST_PERIOD_CONFLICT(HttpStatus.BAD_REQUEST, "month와 date는 함께 사용할 수 없습니다."),
 
     // Theatre
     THEATRE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 극장입니다."),
@@ -32,7 +36,8 @@ public enum ErrorCode {
     // Auth
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 리프레시 토큰입니다."),
-    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다. 로그인 후 다시 시도해주세요."),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "이 요청에 대한 권한이 없습니다."),
     EMAIL_SEND_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "이메일 발송에 실패했습니다."),
     INVALID_VERIFICATION_CODE(HttpStatus.BAD_REQUEST, "인증코드가 일치하지 않습니다."),
     VERIFICATION_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "인증코드가 만료되었습니다."),

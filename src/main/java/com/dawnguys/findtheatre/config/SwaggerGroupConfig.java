@@ -43,7 +43,8 @@ public class SwaggerGroupConfig {
 	public GroupedOpenApi wishlistGroup() {
 		return GroupedOpenApi.builder()
 				.group("04. 찜")
-				.pathsToMatch("/api/wishlists/**")
+				// 찜 추가·취소는 공연의 하위 자원이라 /api/performances 아래에 있다.
+				.pathsToMatch("/api/wishlists", "/api/wishlists/**", "/api/performances/*/wishlist")
 				.build();
 	}
 
