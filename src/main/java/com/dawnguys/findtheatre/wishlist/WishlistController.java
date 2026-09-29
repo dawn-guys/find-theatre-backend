@@ -71,7 +71,7 @@ public class WishlistController {
 
 	@Operation(summary = "찜 캘린더 조회 (월별)",
 			description = "찜한 공연 중 공연 기간이 해당 월에 걸치는 것만 반환한다. 페이징 없이 전체를 최근 찜순으로 내려주고, "
-					+ "날짜별 그룹핑은 프론트가 한다. 월간/주간 캘린더와 바텀시트가 이 응답 하나를 함께 쓴다.")
+					+ "날짜별 그룹핑은 프론트가 한다. 월간/주간 캘린더, 바텀시트, 홈의 '오늘 나의 공연'이 이 응답 하나를 함께 쓴다.")
 	@ApiResponse(responseCode = "200", description = "조회 성공")
 	@ApiResponse(responseCode = "400", description = "month가 yyyy-MM 형식이 아니거나 누락됨",
 			content = @Content(mediaType = "application/problem+json",

@@ -1,7 +1,10 @@
 package com.dawnguys.findtheatre.wishlist.dto;
 
+import com.dawnguys.findtheatre.common.util.KstTime;
+import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 
 /**
@@ -29,6 +32,26 @@ public record WishlistItemResponse(
 				projection.startDate(),
 				projection.endDate(),
 				projection.wishedAt(),
+				true);
+	}
+
+	/**
+	 * 찜 추가 응답용. 방금 저장한 찜을 찜 목록과 같은 모양으로 돌려주면, 프론트가 status나 wishedAt을
+	 * 지어내지 않고 목록에 그대로 끼워 넣을 수 있다.
+	 *
+	 * @param wishedAt 저장된 찜의 createdAt(KST 벽시계). 오프셋은 여기서 붙인다.
+	 */
+	public static WishlistItemResponse of(Performance performance, LocalDateTime wishedAt, LocalDate today) {
+		return new WishlistItemResponse(
+				performance.getId(),
+				performance.getName(),
+				performance.getPosterUrl(),
+				performance.getGenre(),
+				PerformanceStatus.of(performance.getStartDate(), performance.getEndDate(),
+						Boolean.TRUE.equals(performance.getOpenRun()), today),
+				performance.getStartDate(),
+				performance.getEndDate(),
+				KstTime.toOffsetDateTime(wishedAt),
 				true);
 	}
 }

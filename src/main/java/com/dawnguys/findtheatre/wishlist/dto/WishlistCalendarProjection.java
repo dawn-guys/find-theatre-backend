@@ -14,6 +14,7 @@ public record WishlistCalendarProjection(
 		String name,
 		String theatreName,
 		String posterUrl,
+		String genre,
 		LocalDate startDate,
 		LocalDate endDate,
 		LocalDateTime createdAt) {

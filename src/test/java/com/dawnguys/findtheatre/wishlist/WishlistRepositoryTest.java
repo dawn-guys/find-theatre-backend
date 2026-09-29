@@ -161,6 +161,7 @@ class WishlistRepositoryTest {
 		assertThat(items).extracting(WishlistCalendarProjection::name)
 				.containsExactly("PF-OPEN-ENDED", "PF-STARTS-ON-LAST", "PF-ENDS-ON-FIRST", "PF-COVERS");
 		assertThat(items).extracting(WishlistCalendarProjection::theatreName).containsOnly("찜테스트극장");
+		assertThat(items).extracting(WishlistCalendarProjection::genre).containsOnly("연극");
 	}
 
 	@Test
