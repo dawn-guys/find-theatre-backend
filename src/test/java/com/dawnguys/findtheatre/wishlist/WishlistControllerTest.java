@@ -235,7 +235,8 @@ class WishlistControllerTest {
 		mockMvc.perform(asUser(get("/api/wishlists/calendar").param("month", "2026-09"), user))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].isWished").value(true))
-				.andExpect(jsonPath("$[0].theatreName").value("찜API극장"));
+				.andExpect(jsonPath("$[0].theatreName").value("찜API극장"))
+				.andExpect(jsonPath("$[0].genre").value("연극"));
 	}
 
 	@Test
