@@ -55,7 +55,7 @@ public class TheatreService {
 
 		Map<Long, List<Performance>> performancesByTheatreId = performanceRepository
 				.findByTheatreIdIn(theatreIds).stream()
-				.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()),
+				.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), p.isOpenRun(),
 						today) == PerformanceStatus.ONGOING)
 				.collect(Collectors.groupingBy(p -> p.getTheatre().getId()));
 

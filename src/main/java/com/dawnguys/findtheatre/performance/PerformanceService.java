@@ -27,9 +27,10 @@ public class PerformanceService {
         private final WishlistRepository wishlistRepository;
         private final TheatreRepository theatreRepository;
 
+        @Transactional(readOnly = true)
         public Page<PerformanceListResponse> getPerformances(Pageable pageable) {
                 return performanceRepository.findAll(pageable)
-                          .map(PerformanceListResponse::from);
+                                .map(PerformanceListResponse::from);
         }
 
         /**
@@ -38,16 +39,18 @@ public class PerformanceService {
         @Transactional(readOnly = true)
         public PerformanceResponse getPerformance(Long id, Long userId) {
                 Performance performance = performanceRepository.findById(id)
-                          .orElseThrow(() -> new BusinessException(ErrorCode.PERFORMANCE_NOT_FOUND));
+                                .orElseThrow(() -> new BusinessException(ErrorCode.PERFORMANCE_NOT_FOUND));
                 boolean isWished = userId != null && wishlistRepository.existsByUserIdAndPerformanceId(userId, id);
                 return PerformanceResponse.of(performance, isWished);
         }
 
-        public Page<PerformanceListResponse> searchPerformances(PerformanceSearchCondition condition, Pageable pageable) {
+        @Transactional(readOnly = true)
+        public Page<PerformanceListResponse> searchPerformances(PerformanceSearchCondition condition,
+                        Pageable pageable) {
                 validateDistrictRequiresArea(condition);
                 Specification<Performance> spec = PerformanceSpecification.from(condition);
                 return performanceRepository.findAll(spec, pageable)
-                          .map(PerformanceListResponse::from);
+                                .map(PerformanceListResponse::from);
         }
 
         @Transactional(readOnly = true)
