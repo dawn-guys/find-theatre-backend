@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.theatre;
 
+import org.hibernate.annotations.BatchSize;
 import com.dawnguys.findtheatre.common.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,6 +17,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "theatres")
+@BatchSize(size = 20)
 public class Theatre extends BaseEntity {
 
     @Id

@@ -40,8 +40,12 @@ public class WishlistService {
 	private final UserRepository userRepository;
 	private final Clock clock;
 
+	/**
+	 * 방금 만든 찜을 찜 목록과 같은 모양으로 돌려준다. 공연은 위에서 이미 읽었고 찜한 시각은 저장된
+	 * 엔티티에 있으므로 추가 조회가 없다. 프론트는 이 응답을 목록에 그대로 끼워 넣어 재조회를 생략한다.
+	 */
 	@Transactional
-	public void addWishlist(Long userId, Long performanceId) {
+	public WishlistItemResponse addWishlist(Long userId, Long performanceId) {
 		// 종료된 공연도 새로 찜할 수 있다(지난 공연 기록용). 기간으로 막지 않는다.
 		Performance performance = performanceRepository.findById(performanceId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.PERFORMANCE_NOT_FOUND));
@@ -51,20 +55,34 @@ public class WishlistService {
 		User user = userRepository.findById(userId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
+		Wishlist wishlist;
 		try {
-			wishlistRepository.saveAndFlush(new Wishlist(user, performance));
+			wishlist = wishlistRepository.saveAndFlush(new Wishlist(user, performance));
 		} catch (DataIntegrityViolationException e) {
 			// exists 확인과 저장 사이에 같은 요청이 동시에 들어오면(더블 탭) UNIQUE 제약에 걸린다.
 			throw new BusinessException(ErrorCode.WISHLIST_ALREADY_EXISTS);
 		}
+		return WishlistItemResponse.of(performance, wishlist.getCreatedAt(), PerformanceStatus.today(clock));
 	}
 
 	/** 종료된 공연도 찜 취소는 가능하다(찜 페이지에서 지난 공연의 하트를 끌 수 있어야 한다). */
 	@Transactional
 	public void removeWishlist(Long userId, Long performanceId) {
 		Wishlist wishlist = wishlistRepository.findByUserIdAndPerformanceId(userId, performanceId)
-				.orElseThrow(() -> new BusinessException(ErrorCode.WISHLIST_NOT_FOUND));
+				.orElseThrow(() -> removeFailure(performanceId));
 		wishlistRepository.delete(wishlist);
+	}
+
+	/**
+	 * 찜이 없는 이유를 나눠서 알려준다. 프론트가 낙관적 업데이트를 되돌릴지 판단하려면 "이미 찜이
+	 * 없음"(원하는 상태 달성, 되돌리지 않음)과 "공연 자체가 없음"(에러, 되돌림)을 구분해야 한다.
+	 * 공연 존재 확인은 찜을 못 찾은 경우에만 하므로 성공 경로에는 추가 쿼리가 없다.
+	 */
+	private BusinessException removeFailure(Long performanceId) {
+		if (performanceRepository.existsById(performanceId)) {
+			return new BusinessException(ErrorCode.WISHLIST_NOT_FOUND);
+		}
+		return new BusinessException(ErrorCode.PERFORMANCE_NOT_FOUND);
 	}
 
 	@Transactional(readOnly = true)
