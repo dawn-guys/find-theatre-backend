@@ -21,7 +21,7 @@ Swagger UI 우측 상단 드롭다운에서 그룹을 골라서 보면 됩니다
 | 01. 인증·회원 | `/api/auth/**`, `/api/email/**`, `/api/users/**` |
 | 02. 공연 | `/api/performances/**` |
 | 03. 극장·지도 | `/api/theatres/**` |
-| 04. 찜 | `/api/wishlists/**` |
+| 04. 찜 | `/api/wishlists`, `/api/wishlists/**`, `/api/performances/*/wishlist` |
 
 이메일 인증 → 회원가입 → 로그인은 모두 "01. 인증·회원" 한 그룹에서 순서대로 호출할 수 있습니다.
 

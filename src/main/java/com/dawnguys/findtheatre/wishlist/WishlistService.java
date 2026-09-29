@@ -2,17 +2,25 @@ package com.dawnguys.findtheatre.wishlist;
 
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import com.dawnguys.findtheatre.common.response.SliceResponse;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
-import com.dawnguys.findtheatre.wishlist.dto.WishlistResponse;
+import com.dawnguys.findtheatre.wishlist.dto.WishlistCalendarResponse;
+import com.dawnguys.findtheatre.wishlist.dto.WishlistItemResponse;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,12 +28,21 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class WishlistService {
 
+	public static final int DEFAULT_PAGE_SIZE = 20;
+	public static final int MAX_PAGE_SIZE = 50;
+
+	// "2026-9"나 "2026-13"을 조용히 받아주지 않도록 STRICT로 쓴다(yyyy 대신 uuuu가 필요하다).
+	private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("uuuu-MM")
+			.withResolverStyle(ResolverStyle.STRICT);
+
 	private final WishlistRepository wishlistRepository;
 	private final PerformanceRepository performanceRepository;
 	private final UserRepository userRepository;
+	private final Clock clock;
 
 	@Transactional
 	public void addWishlist(Long userId, Long performanceId) {
+		// 종료된 공연도 새로 찜할 수 있다(지난 공연 기록용). 기간으로 막지 않는다.
 		Performance performance = performanceRepository.findById(performanceId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.PERFORMANCE_NOT_FOUND));
 		if (wishlistRepository.existsByUserIdAndPerformanceId(userId, performanceId)) {
@@ -37,11 +54,12 @@ public class WishlistService {
 		try {
 			wishlistRepository.saveAndFlush(new Wishlist(user, performance));
 		} catch (DataIntegrityViolationException e) {
-			// exists 확인과 저장 사이에 같은 요청이 동시에 들어오면 UNIQUE 제약에 걸린다.
+			// exists 확인과 저장 사이에 같은 요청이 동시에 들어오면(더블 탭) UNIQUE 제약에 걸린다.
 			throw new BusinessException(ErrorCode.WISHLIST_ALREADY_EXISTS);
 		}
 	}
 
+	/** 종료된 공연도 찜 취소는 가능하다(찜 페이지에서 지난 공연의 하트를 끌 수 있어야 한다). */
 	@Transactional
 	public void removeWishlist(Long userId, Long performanceId) {
 		Wishlist wishlist = wishlistRepository.findByUserIdAndPerformanceId(userId, performanceId)
@@ -50,24 +68,45 @@ public class WishlistService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<WishlistResponse> getWishlists(Long userId, YearMonth month, LocalDate date) {
-		if (month != null && date != null) {
-			throw new BusinessException(ErrorCode.WISHLIST_PERIOD_CONFLICT);
-		}
+	public SliceResponse<WishlistItemResponse> getWishlists(Long userId, int page, int size) {
+		validatePaging(page, size);
 
-		List<Wishlist> wishlists;
-		if (month != null) {
-			wishlists = wishlistRepository.findAllWithPerformanceOverlapping(userId, month.atDay(1),
-					month.atEndOfMonth());
-		} else if (date != null) {
-			wishlists = wishlistRepository.findAllWithPerformanceOverlapping(userId, date, date);
-		} else {
-			wishlists = wishlistRepository.findAllWithPerformance(userId);
-		}
+		LocalDate today = PerformanceStatus.today(clock);
+		Slice<WishlistItemResponse> slice = wishlistRepository
+				.findWishlistItems(userId, today, PageRequest.of(page, size))
+				.map(projection -> WishlistItemResponse.of(projection, today));
+		return SliceResponse.from(slice);
+	}
 
-		LocalDate today = PerformanceStatus.today();
-		return wishlists.stream()
-				.map(wishlist -> WishlistResponse.of(wishlist.getPerformance(), today))
+	@Transactional(readOnly = true)
+	public List<WishlistCalendarResponse> getWishlistCalendar(Long userId, String month) {
+		YearMonth yearMonth = parseMonth(month);
+		return wishlistRepository
+				.findWishlistCalendarItems(userId, yearMonth.atDay(1), yearMonth.atEndOfMonth())
+				.stream()
+				.map(WishlistCalendarResponse::from)
 				.toList();
+	}
+
+	private void validatePaging(int page, int size) {
+		if (page < 0) {
+			throw new BusinessException(ErrorCode.INVALID_PAGE);
+		}
+		if (size < 1 || size > MAX_PAGE_SIZE) {
+			throw new BusinessException(ErrorCode.INVALID_PAGE_SIZE);
+		}
+	}
+
+	/**
+	 * yyyy-MM만 받는다. @DateTimeFormat으로 YearMonth를 바인딩하면 형식 오류가
+	 * TypeMismatchException으로 뭉쳐져 "파라미터 값이 올바르지 않습니다" 수준의 메시지만 나가므로,
+	 * 문자열로 받아 직접 파싱해서 무엇이 틀렸는지 알려준다.
+	 */
+	private YearMonth parseMonth(String month) {
+		try {
+			return YearMonth.parse(month, MONTH_FORMAT);
+		} catch (DateTimeParseException e) {
+			throw new BusinessException(ErrorCode.INVALID_MONTH_FORMAT);
+		}
 	}
 }
