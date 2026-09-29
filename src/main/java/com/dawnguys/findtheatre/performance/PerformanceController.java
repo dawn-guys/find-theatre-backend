@@ -57,14 +57,21 @@ public class PerformanceController {
                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                         Pageable pageable) {
-                PerformanceSearchCondition condition = new PerformanceSearchCondition(keyword, genres, areas, districts, state,
+                PerformanceSearchCondition condition = new PerformanceSearchCondition(keyword, genres, areas, districts,
+                                state,
                                 startDate, endDate);
                 return ResponseEntity.ok(performanceService.searchPerformances(condition, pageable));
         }
 
-        @Operation(summary = "지역(시/도-구/군) 목록 조회",
-                        description = "공연 검색 필터에 쓸 시/도, 구/군 목록. 실제 공연이 있는 지역만 반환한다. "
-                                        + "areas/districts 검색 파라미터에는 이 API가 내려주는 값을 그대로 사용해야 한다.")
+        @Operation(summary = "인기 있는 공연 순위 조회", description = "찜 개수 기준 상위 5개 공연. 동점이면 공연 시작일이 빠른 순.")
+        @GetMapping("/popular")
+        public ResponseEntity<List<PerformanceListResponse>> getPopularPerformances() {
+                return ResponseEntity.ok(performanceService.getPopularPerformances());
+        }
+
+        @Operation(summary = "지역(시/도-구/군) 목록 조회", description = "공연 검색 필터에 쓸 시/도, 구/군 목록. 실제 공연이 있는 지역만 반환한다. "
+                        + "areas/districts 검색 파라미터에는 이 API가 내려주는 값을 그대로 사용해야 한다.")
+
         @GetMapping("/areas")
         public ResponseEntity<List<AreaResponse>> getAreas() {
                 return ResponseEntity.ok(performanceService.getAreas());

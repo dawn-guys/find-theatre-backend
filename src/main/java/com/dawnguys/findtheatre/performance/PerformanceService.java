@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class PerformanceService {
+
+        private static final int POPULAR_PERFORMANCE_COUNT = 5;
 
         private final PerformanceRepository performanceRepository;
         private final WishlistRepository wishlistRepository;
@@ -51,6 +54,16 @@ public class PerformanceService {
                 Specification<Performance> spec = PerformanceSpecification.from(condition);
                 return performanceRepository.findAll(spec, pageable)
                                 .map(PerformanceListResponse::from);
+        }
+
+        @Transactional(readOnly = true)
+        public List<PerformanceListResponse> getPopularPerformances() {
+                return performanceRepository
+                                .findOrderByWishlistCountDesc(PerformanceStatus.today(),
+                                                PageRequest.of(0, POPULAR_PERFORMANCE_COUNT))
+                                .stream()
+                                .map(PerformanceListResponse::from)
+                                .toList();
         }
 
         @Transactional(readOnly = true)
