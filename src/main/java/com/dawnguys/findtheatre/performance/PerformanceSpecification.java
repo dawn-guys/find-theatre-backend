@@ -77,10 +77,12 @@ public class PerformanceSpecification {
         Path<LocalDate> startDate = root.get("startDate");
         Path<LocalDate> endDate = root.get("endDate");
 
-        Predicate started = cb.lessThanOrEqualTo(startDate, today);
-        Predicate notStarted = cb.greaterThan(startDate, today);
+        // startDate가 null이면 이미 시작한 것으로 취급한다 (PerformanceStatus.of와 동일한 기준).
+        Predicate started = cb.or(cb.isNull(startDate), cb.lessThanOrEqualTo(startDate, today));
+        Predicate notStarted = cb.and(cb.isNotNull(startDate), cb.greaterThan(startDate, today));
         Predicate isOpenRun = cb.isTrue(cb.coalesce(root.get("openRun"), false));
-        Predicate endedByDate = cb.and(cb.not(isOpenRun), cb.lessThan(endDate, today));
+        // endDate가 null이면(openRun과 동일하게) 아직 끝나지 않은 것으로 취급한다.
+        Predicate endedByDate = cb.and(cb.not(isOpenRun), cb.isNotNull(endDate), cb.lessThan(endDate, today));
 
         return switch (status) {
             case UPCOMING -> notStarted;

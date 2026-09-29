@@ -18,11 +18,16 @@ public enum PerformanceStatus {
         return LocalDate.now(ZONE);
     }
 
+    /**
+     * startDate/endDate는 KOPIS 원본 데이터 특성상 null일 수 있다.
+     * startDate가 null이면 이미 시작한 것으로, endDate가 null이면(openRun과 동일하게) 아직 끝나지 않은 것으로
+     * 취급한다.
+     */
     public static PerformanceStatus of(LocalDate startDate, LocalDate endDate, boolean openRun, LocalDate today) {
-        if (today.isBefore(startDate)) {
+        if (startDate != null && today.isBefore(startDate)) {
             return UPCOMING;
         }
-        if (!openRun && today.isAfter(endDate)) {
+        if (!openRun && endDate != null && today.isAfter(endDate)) {
             return ENDED;
         }
         return ONGOING;

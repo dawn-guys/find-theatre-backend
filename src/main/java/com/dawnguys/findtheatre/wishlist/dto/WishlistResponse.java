@@ -18,7 +18,7 @@ public record WishlistResponse(
 				performance.getPosterUrl(),
 				performance.getName(),
 				PerformanceStatus.of(performance.getStartDate(), performance.getEndDate(),
-						Boolean.TRUE.equals(performance.getOpenRun()), today),
+						performance.isOpenRun(), today),
 				performance.getTheatre().getName(),
 				performance.getStartDate(),
 				performance.getEndDate());
