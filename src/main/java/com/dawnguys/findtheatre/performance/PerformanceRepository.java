@@ -35,13 +35,13 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long>,
     List<Long> findDistinctTheatreIdByNameContaining(@Param("keyword") String keyword);
 
     /**
-     * 종료되지 않은(openRun이거나 종료일이 오늘 이후인) 공연 중, 찜을 1개 이상 받은 공연만 대상으로
+     * 종료되지 않은(openRun이거나 종료일이 오늘 이후이거나 종료일이 null인) 공연 중, 찜을 1개 이상 받은 공연만 대상으로
      * 찜 개수 desc, 동점이면 시작일 빠른 순. 인기 있는 공연 순위(TOP N)에 쓴다.
      */
     @Query("""
             SELECT p FROM Performance p
             LEFT JOIN Wishlist w ON w.performance = p
-            WHERE COALESCE(p.openRun, false) = true OR p.endDate >= :today
+            WHERE COALESCE(p.openRun, false) = true OR p.endDate >= :today OR p.endDate IS NULL
             GROUP BY p
             HAVING COUNT(w) > 0
             ORDER BY COUNT(w) DESC, p.startDate ASC
