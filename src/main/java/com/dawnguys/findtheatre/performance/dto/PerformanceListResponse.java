@@ -12,7 +12,8 @@ public record PerformanceListResponse(
                 PerformanceStatus state,
                 LocalDate startDate,
                 LocalDate endDate,
-                boolean openRun) {
+                boolean openRun,
+                TheatreInfo theatre) {
         public static PerformanceListResponse from(Performance performance) {
                 boolean openRun = performance.isOpenRun();
                 return new PerformanceListResponse(
@@ -27,6 +28,7 @@ public record PerformanceListResponse(
                                                 PerformanceStatus.today()),
                                 performance.getStartDate(),
                                 performance.getEndDate(),
-                                openRun);
+                                openRun,
+                                TheatreInfo.from(performance.getTheatre()));
         }
 }
