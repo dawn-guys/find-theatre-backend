@@ -20,6 +20,7 @@ public enum ErrorCode {
     // Performance
     PERFORMANCE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 공연입니다."),
     DISTRICT_REQUIRES_AREA(HttpStatus.BAD_REQUEST, "구/군을 선택하려면 시/도를 먼저 선택해야 합니다."),
+    INVALID_PERFORMANCE_STATE(HttpStatus.BAD_REQUEST, "유효하지 않은 공연 상태 값입니다."),
 
     // Wishlist
     WISHLIST_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 찜한 공연입니다."),
@@ -31,7 +32,6 @@ public enum ErrorCode {
     INVALID_COORDINATE(HttpStatus.BAD_REQUEST, "잘못된 좌표입니다."),
     EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "검색어를 입력해주세요."),
     GEOCODING_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "위치 검색에 실패했습니다. 잠시 후 다시 시도해주세요."),
-    
 
     // Auth
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
