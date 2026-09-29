@@ -22,18 +22,22 @@ public class OAuth2LoginFailureHandler extends SimpleUrlAuthenticationFailureHan
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
             AuthenticationException exception) throws IOException, ServletException {
-        // OAuth2AuthenticationException이면 provider(카카오/구글)가 실제로 내려준 에러 코드·설명이 담겨 있다.
-        // 그 외 예외면 일반 메시지라도 남긴다.
+        String errorCode = "social_login_failed";
+
         if (exception instanceof OAuth2AuthenticationException oauth2Exception) {
             log.warn("OAuth2 로그인 실패: errorCode={}, description={}",
                     oauth2Exception.getError().getErrorCode(),
                     oauth2Exception.getError().getDescription(), exception);
+
+            if ("duplicate_email".equals(oauth2Exception.getError().getErrorCode())) {
+                errorCode = "duplicate_email";
+            }
         } else {
             log.warn("OAuth2 로그인 실패: {}", exception.getMessage(), exception);
         }
 
         String targetUrl = UriComponentsBuilder.fromUriString(redirectUri)
-                .queryParam("error", "social_login_failed")
+                .queryParam("error", errorCode)
                 .build().toUriString();
 
         getRedirectStrategy().sendRedirect(request, response, targetUrl);
