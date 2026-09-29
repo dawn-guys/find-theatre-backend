@@ -71,6 +71,7 @@ select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'w
 | 서버 | 파일 | 적용일 | 적용한 사람 | 비고 |
 | --- | --- | --- | --- | --- |
 | 개발 | `000_schema.sql` | 2026-09-27 | 양덕관 | 배포 커밋 `774557a`. 첫 시도는 PostGIS 초기화 중 적용돼 롤백됐고(healthcheck 수정, `docs/docker/04-dev-server-plan.md` 3단계), 재적용은 종료 코드 0. 확인 쿼리 정상(PostGIS 3.6.4, 테이블 7개, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`) |
+| 개발 | `001_wishlist_indexes.sql` | 2026-09-29 | 양덕관 | 배포 커밋 `5d7ccb2`. 적용 전 백업(`findtheatre-20260929-194409.dump`), 종료 코드 0, `\di`로 인덱스 2개 확인. 이어서 `deploy.sh`로 `9460674` 배포 `SUCCESS` |
 | 운영 | | | | |
 
 ## 남은 결정
