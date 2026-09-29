@@ -44,15 +44,23 @@ if [[ -n "$new_sql" ]]; then
 	die "스키마 변경이 있습니다. 가이드의 '스키마 변경이 있는 배포' 절차로 적용한 뒤 다시 실행하세요."
 fi
 
+# 지금 실행 중인 앱 이미지를 previous로 보관한다. 첫 배포라 컨테이너가 없으면 되돌릴 이미지가 없다.
+# 저장소를 바꾸기 전에 해서, 여기서 멈추면 서버에 아무것도 바뀌지 않게 한다.
+# containerd 이미지 저장소에서는 태그를 새 빌드가 가져가는 순간 이전 이미지를 ID로도 찾을 수 없다.
+# 실행 중인 컨테이너가 쓰고 있어도 마찬가지라서, 누가 up 없이 build만 하면 되돌릴 이미지가 사라진다.
+running_image="$(docker inspect --format '{{.Image}}' "$APP_CONTAINER" 2>/dev/null || true)"
+if [[ -n "$running_image" ]]; then
+	if ! docker image inspect "$running_image" >/dev/null 2>&1; then
+		die "실행 중인 앱의 이미지($running_image)가 이미지 목록에 없어 되돌릴 이미지로 보관할 수 없습니다.
+컨테이너를 띄운 뒤 누가 앱 이미지를 다시 빌드한 경우입니다. 현재 이미지로 앱을 다시 띄운 뒤 배포를 다시 실행하세요:
+  sudo deploy/compose.sh up -d --no-build --force-recreate app"
+	fi
+	docker tag "$running_image" "$IMAGE:previous"
+fi
+
 repo_git merge --ff-only --quiet "$target"
 new_sha="$(repo_git rev-parse --short HEAD)"
 echo "배포: $branch $prev_sha -> $new_sha"
-
-# 지금 실행 중인 앱 이미지를 previous로 보관한다. 첫 배포라 컨테이너가 없으면 되돌릴 이미지가 없다.
-running_image="$(docker inspect --format '{{.Image}}' "$APP_CONTAINER" 2>/dev/null || true)"
-if [[ -n "$running_image" ]]; then
-	docker tag "$running_image" "$IMAGE:previous"
-fi
 
 rollback_repo() {
 	repo_git reset --quiet --hard "$prev_sha"
