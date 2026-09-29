@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OrderColumn;
@@ -26,11 +27,14 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 
 @Getter
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "performances")
+// 공연 기간으로 거르는 조회(검색 필터, KOPIS 재검증)가 전체 스캔으로 떨어지지 않게 한다.
+@Table(name = "performances",
+        indexes = @Index(name = "idx_performances_start_end_date", columnList = "start_date, end_date"))
 public class Performance extends BaseEntity {
 
     @Id
@@ -91,17 +95,14 @@ public class Performance extends BaseEntity {
     private Theatre theatre;
 
     @ElementCollection
-    @CollectionTable(
-            name = "performance_intro_images",
-            joinColumns = @JoinColumn(name = "performance_id"))
+    @CollectionTable(name = "performance_intro_images", joinColumns = @JoinColumn(name = "performance_id"))
     @OrderColumn(name = "sort_order")
     @Column(name = "image_url")
+    @BatchSize(size = 20)
     private List<String> introImageUrls = new ArrayList<>();
 
     @ElementCollection
-    @CollectionTable(
-            name = "performance_ticketing_sites",
-            joinColumns = @JoinColumn(name = "performance_id"))
+    @CollectionTable(name = "performance_ticketing_sites", joinColumns = @JoinColumn(name = "performance_id"))
     private List<TicketingSite> ticketingSites = new ArrayList<>();
 
     @Builder
@@ -177,6 +178,11 @@ public class Performance extends BaseEntity {
             this.ticketingSites.clear();
             this.ticketingSites.addAll(source.ticketingSites);
         }
+    }
+
+    /** openRun이 null이면 open-run이 아닌 것으로 취급한다. */
+    public boolean isOpenRun() {
+        return Boolean.TRUE.equals(this.openRun);
     }
 
     /** 순서와 무관하게, 같은 값의 개수까지 같으면 true. (Hibernate bag의 equals는 인스턴스 비교라 쓸 수 없다.) */

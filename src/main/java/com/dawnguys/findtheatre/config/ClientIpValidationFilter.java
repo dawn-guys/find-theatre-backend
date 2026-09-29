@@ -1,13 +1,20 @@
 package com.dawnguys.findtheatre.config;
 
+import com.dawnguys.findtheatre.common.exception.ProblemDetailFactory;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * server.tomcat.remoteip(RemoteIpValve)가 X-Forwarded-For를 반영해 getRemoteAddr()를
@@ -20,21 +27,36 @@ import java.util.regex.Pattern;
  * (신뢰하지 않는 대역에서 온 요청은 RemoteIpValve가 애초에 헤더를 반영하지 않으므로
  * 여기서는 항상 실제 소켓 접속 IP가 들어오고, 이 검증에 걸릴 일이 없다.)
  */
+@RequiredArgsConstructor
 public class ClientIpValidationFilter implements Filter {
 
     private static final Pattern IPV4 = Pattern.compile("^(\\d{1,3}\\.){3}\\d{1,3}$");
     private static final Pattern IPV6 = Pattern.compile("^[0-9a-fA-F:]+$");
+
+    private final ObjectMapper objectMapper;
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         String remoteAddr = request.getRemoteAddr();
         if (!isValidIp(remoteAddr)) {
-            ((HttpServletResponse) response).sendError(HttpServletResponse.SC_BAD_REQUEST,
-                    "Invalid client IP");
+            // sendError는 /error로 포워딩되어 Spring Boot 기본 에러 JSON(timestamp/error/path)이
+            // 나간다. 다른 에러와 형식을 맞추기 위해 RFC 9457 본문을 직접 쓴다.
+            writeProblemDetail((HttpServletRequest) request, (HttpServletResponse) response);
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private void writeProblemDetail(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        ProblemDetail problemDetail = ProblemDetailFactory.create(
+                HttpStatus.BAD_REQUEST, "invalid-client-ip", "Invalid Client Ip",
+                "요청의 클라이언트 IP를 확인할 수 없습니다.", request);
+
+        response.setStatus(HttpStatus.BAD_REQUEST.value());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(objectMapper.writeValueAsString(problemDetail));
     }
 
     private boolean isValidIp(String value) {
