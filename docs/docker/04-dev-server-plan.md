@@ -29,7 +29,7 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 | 항목 | 필요한 곳 | 결정할 사람 |
 | --- | --- | --- |
-| 개발 서버용 프론트 주소(`APP_CORS_ALLOWED_ORIGINS`, `APP_OAUTH2_REDIRECT_URI`) | 3단계 환경 파일(정해지지 않았으면 임시값), 5단계 로그인 확인 | 프론트 담당 |
+| ~~개발 서버용 프론트 주소~~ → 정해짐(2026-09-30): `https://showmoa.vercel.app`. 5단계 진행 기록 참고 | 3단계 환경 파일(정해지지 않았으면 임시값), 5단계 로그인 확인 | 프론트 담당 |
 | 개발 서버 백업을 생략해도 되는지 | 6단계 | 팀 |
 | 서버 SSH 접근 인원과 배포 담당 | 6단계 가이드 | 팀 |
 | 알림 받을 곳(Slack·메일)과 외부 감시 서비스 | 7단계 | 팀 |
@@ -255,7 +255,9 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - 인증서 발급 몇 초 뒤부터 DigitalOcean·Hetzner의 스캐너가 접속했다. 인증서 투명성 로그를 보고 새 도메인을 훑는 자동 요청이고, 앱이 뜨기 전이라 Caddy 오류 로그에 `connection refused`로 남았다.
 - 첫 동기화(2026-09-28 06:00): `SUCCESS`, 47분, 신규 12·갱신 1,112·실패 0. 차단 재시도 28회로 약 30분을 기다렸다. 자세한 결과는 `docs/kopis-daily-sync-plan.md`의 "배포 후 확인".
 - 동기화 중 메모리(05:50~07:00, 1분 간격 67회): 앱 최대 491MiB / 1GiB(06:47, 끝날 때), PostGIS 최대 82MiB, 호스트 가용 최저 2,731MB(시작 전 2,771MB), 스왑은 33MB에서 늘지 않았다. 동기화가 메모리에 주는 부담은 작다.
-- 남은 것: 소셜 로그인(콘솔 redirect URI 등록과 실제 프론트 주소), 재빌드 중 메모리(6단계에서 실제 코드 변경으로 측정)와 그 결과로 prod 동거 판단.
+- 프론트 주소 반영(2026-09-30): 프론트가 `https://showmoa.vercel.app`에 배포됐다. 환경 파일을 백업한 뒤 두 줄만 바꾸고(`APP_CORS_ALLOWED_ORIGINS=https://showmoa.vercel.app,http://localhost:3000`, `APP_OAUTH2_REDIRECT_URI=https://showmoa.vercel.app/oauth/callback`, 권한 `600 root` 유지) 앱 컨테이너만 다시 만들었다(`up -d --no-build --no-deps --force-recreate app`, 24초 만에 시작). 받은 값의 CORS 주소 끝 `/`는 뺐다(브라우저의 `Origin`에는 `/`가 없다). 로컬 프론트 개발용으로 `http://localhost:3000`도 함께 허용했다.
+  - 서버 밖 확인: 두 주소는 사전 요청(OPTIONS)·GET 모두 200과 허용 헤더, 목록에 없는 주소는 403. 구글 로그인 시작은 `redirect_uri=https://showmoa-dev.duckdns.org/login/oauth2/code/google`로 넘어간다.
+- 남은 것: 소셜 로그인(구글·카카오 콘솔에 백엔드 콜백 주소 등록 후 끝까지 확인), 재빌드 중 메모리(6단계에서 실제 코드 변경으로 측정)와 그 결과로 prod 동거 판단.
 
 ## 6단계. 운영 절차와 가이드
 
