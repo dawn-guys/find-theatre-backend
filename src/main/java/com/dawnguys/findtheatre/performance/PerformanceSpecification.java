@@ -56,7 +56,7 @@ public class PerformanceSpecification {
             // 나오지 않도록 기본 정렬을 넣는다. Pageable에 명시적으로 sort가 지정되면
             // Spring Data가 이 orderBy를 덮어쓰므로, 정렬 파라미터를 따로 안 받는
             // 현재 API 설계와 맞물려서만 유효하다.
-            query.orderBy(cb.asc(endedRank(root, cb)), cb.asc(root.get("startDate")));
+            query.orderBy(cb.asc(endedRank(root, cb)), cb.asc(root.get("startDate")), cb.asc(root.get("id")));
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };

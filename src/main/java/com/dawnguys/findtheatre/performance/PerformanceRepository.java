@@ -62,7 +62,8 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long>,
         @Query("""
                         SELECT p FROM Performance p
                         ORDER BY CASE WHEN p.endDate IS NOT NULL AND p.endDate < :today THEN 1 ELSE 0 END ASC,
-                                 p.startDate ASC
+                                 p.startDate ASC,
+                                 p.id ASC
                         """)
         Page<Performance> findAllOrderByStatus(@Param("today") LocalDate today, Pageable pageable);
 }
