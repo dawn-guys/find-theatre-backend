@@ -4,6 +4,7 @@ import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.performance.dto.PerformanceSearchCondition;
 import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
@@ -51,8 +52,27 @@ public class PerformanceSpecification {
                 predicates.add(cb.lessThanOrEqualTo(root.get("startDate"), condition.endDate()));
             }
 
+            // 상태(state) 파라미터를 따로 안 줘도, 목록 화면에서 이미 종료된 공연이 맨 앞에
+            // 나오지 않도록 기본 정렬을 넣는다. Pageable에 명시적으로 sort가 지정되면
+            // Spring Data가 이 orderBy를 덮어쓰므로, 정렬 파라미터를 따로 안 받는
+            // 현재 API 설계와 맞물려서만 유효하다.
+            query.orderBy(cb.asc(endedRank(root, cb)), cb.asc(root.get("startDate")));
+
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /**
+     * 종료 여부를 정렬용 0/1 값으로 변환한다(0=안 끝남, 1=끝남).
+     * ⚠️ 이 판단 기준(endDate < today)은 PerformanceStatus.isEnded()와 반드시 같은 기준을
+     * 유지해야 한다. 종료 기준이 바뀌면 두 곳(및 PerformanceRepository.findAllOrderByStatus)
+     * 모두 함께 수정할 것.
+     */
+    private static Expression<Integer> endedRank(Root<Performance> root, CriteriaBuilder cb) {
+        LocalDate today = PerformanceStatus.today();
+        Path<LocalDate> endDate = root.get("endDate");
+        Predicate ended = cb.and(cb.isNotNull(endDate), cb.lessThan(endDate, today));
+        return cb.<Integer>selectCase().when(ended, 1).otherwise(0);
     }
 
     // 키워드에 포함된 LIKE 와일드카드(%, _, \)를 이스케이프해 의도치 않은 매칭을 방지한다.
@@ -77,12 +97,8 @@ public class PerformanceSpecification {
         Path<LocalDate> startDate = root.get("startDate");
         Path<LocalDate> endDate = root.get("endDate");
 
-        // startDate가 null이면 이미 시작한 것으로 취급한다 (PerformanceStatus.of와 동일한 기준).
         Predicate started = cb.or(cb.isNull(startDate), cb.lessThanOrEqualTo(startDate, today));
         Predicate notStarted = cb.and(cb.isNotNull(startDate), cb.greaterThan(startDate, today));
-        // endDate가 null이면 아직 끝나지 않은 것으로 취급한다. openRun 여부는 보지 않는다 -
-        // openRun=true여도 endDate가 지난 공연은 실제로 종료된 경우가 있음을 확인함
-        // (PerformanceStatus.isEnded와 동일 기준).
         Predicate endedByDate = cb.and(cb.isNotNull(endDate), cb.lessThan(endDate, today));
 
         return switch (status) {
