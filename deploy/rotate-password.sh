@@ -22,21 +22,32 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 backup="$ENV_FILE.bak-$stamp"
 tmp="$ENV_FILE.new-$stamp"
 
-# 새 값이 든 파일은 DB를 바꾼 뒤 교체에 실패했을 때 유일한 사본이 될 수 있어, 그때는 지우지 않는다.
-keep_tmp=false
+# 끝날 때(중단 포함) 남길 파일은 진행 단계로 정한다.
+#   prepare: DB를 바꾸기 전. 바뀐 것이 없으므로 백업과 새 값 파일을 지운다.
+#   critical: DB 변경을 시작한 뒤 환경 파일 교체나 DB 원복이 확인되기 전. DB가 새 비밀번호일 수 있어 둘 다 남긴다.
+#   keep: 위와 같지만 이미 안내를 출력한 경우.
+#   swapped: 환경 파일을 바꾼 뒤. 새 값 파일은 환경 파일이 됐고, 백업은 성공했을 때만 지운다.
+phase=prepare
 cleanup() {
-	if [[ "$keep_tmp" == false ]]; then
-		rm -f "$tmp"
-	fi
+	case "$phase" in
+	prepare) rm -f "$tmp" "$backup" ;;
+	critical)
+		echo "중단: DB 비밀번호를 바꾸는 도중에 멈췄습니다. DB가 새 비밀번호일 수 있습니다.
+새 값 파일($tmp)과 이전 환경 파일($backup)을 남겼습니다(내용은 출력하지 마세요).
+같은 명령을 다시 실행하면 DB 비밀번호를 새로 정하고 환경 파일과 맞춥니다. 성공하면 남은 두 파일을 지우세요:
+  sudo deploy/rotate-password.sh db" >&2
+		;;
+	esac
 }
 trap cleanup EXIT
+# 신호로 끝날 때도 cleanup이 확실히 돌게 한다.
+trap 'exit 130' INT TERM HUP
 
 # 1. DB를 바꾸기 전에 백업과 새 환경 파일을 모두 만든다. cp -p로 권한·소유자를 원래 파일과 같게 한다.
 cp -p "$ENV_FILE" "$backup"
 cp -p "$ENV_FILE" "$tmp"
 awk -v key="$key" -v val="$new" 'index($0, key "=") == 1 { print key "=" val; next } { print }' "$ENV_FILE" >"$tmp"
 if [[ "$(wc -l <"$tmp")" != "$(wc -l <"$ENV_FILE")" ]] || ! grep -qx "$key=$new" "$tmp"; then
-	rm -f "$backup"
 	die "새 환경 파일을 만들지 못했습니다. 아무것도 바뀌지 않았습니다."
 fi
 
@@ -47,28 +58,32 @@ alter_db_password() {
 		| compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
-# 2. DB 비밀번호를 바꾼다. 실패하면 DB와 환경 파일이 그대로다.
-if [[ "$key" == DB_PASSWORD ]] && ! alter_db_password "$new"; then
-	rm -f "$backup"
-	die "DB 비밀번호를 바꾸지 못했습니다. 아무것도 바뀌지 않았습니다."
+# 2. DB 비밀번호를 바꾼다. 이 명령을 시작하는 순간부터 중단되면 두 파일을 남긴다.
+# 명령이 실패하면(DB에 접속하지 못함 등) DB와 환경 파일이 그대로다.
+if [[ "$key" == DB_PASSWORD ]]; then
+	phase=critical
+	if ! alter_db_password "$new"; then
+		phase=prepare
+		die "DB 비밀번호를 바꾸지 못했습니다. 아무것도 바뀌지 않았습니다."
+	fi
 fi
 
 # 3. 환경 파일을 바꾼다. 실패하면 DB 비밀번호를 원래 값으로 되돌린다.
 if ! mv "$tmp" "$ENV_FILE"; then
 	if [[ "$key" == REDIS_PASSWORD ]]; then
-		rm -f "$backup"
 		die "환경 파일을 바꾸지 못했습니다. 아무것도 바뀌지 않았습니다."
 	fi
 	if [[ "$old" != *"'"* ]] && alter_db_password "$old"; then
-		rm -f "$backup"
+		phase=prepare
 		die "환경 파일을 바꾸지 못해 DB 비밀번호를 원래 값으로 되돌렸습니다. 아무것도 바뀌지 않았습니다."
 	fi
-	keep_tmp=true
+	phase=keep
 	die "환경 파일을 바꾸지 못했고 DB 비밀번호도 되돌리지 못했습니다. DB는 새 비밀번호입니다.
 새 값이 든 파일을 환경 파일로 옮긴 뒤 앱을 다시 띄우세요(파일 내용은 출력하지 마세요):
   sudo mv $tmp $ENV_FILE
   sudo deploy/compose.sh up -d --no-build"
 fi
+phase=swapped
 echo "$key를 바꿨습니다. 이전 환경 파일: $backup"
 
 # 4. 바뀐 값을 쓰는 컨테이너(DB 또는 Valkey, 앱)를 다시 만들고 연결을 확인한다.
