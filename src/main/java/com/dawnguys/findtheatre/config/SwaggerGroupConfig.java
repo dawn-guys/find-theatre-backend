@@ -48,4 +48,12 @@ public class SwaggerGroupConfig {
 				.build();
 	}
 
+	@Bean
+	public GroupedOpenApi holidayGroup() {
+		return GroupedOpenApi.builder()
+				.group("05. 공휴일")
+				.pathsToMatch("/api/holidays")
+				.build();
+	}
+
 }
