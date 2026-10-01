@@ -339,7 +339,7 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 - ⑤ 서버 확인(2026-10-02, 개발 서버):
   - 코드 받기: `deploy.sh`로 `SUCCESS 11fac97 -> a27686b`(스크립트·문서만 바뀌어 앱 그대로). 디스크 29GB 중 18GB 여유.
   - 실제 데이터 백업·복원: `backup.sh` 1.1MB, `restore-test.sh`로 임시 DB에 복원해 6개 테이블 행 수 일치(공연 5,614, 예매처 9,517, 소개 이미지 7,873, 극장 1,084, 사용자 10, 찜 26), 종료 코드 0. 가입·찜 데이터가 생겨 서버 밖 백업 결정(미정 표)이 필요해졌다.
-  - 백업 cron: `/etc/cron.d/findtheatre`를 설치했지만 **cron 서비스가 꺼져 있었다**(`inactive`). 켠 뒤 다음 03:30 실행을 `/var/log/findtheatre/backup.log`로 확인한다. 가이드의 서버 준비에 cron 설치·활성화를 넣는다.
+  - 백업 cron: `/etc/cron.d/findtheatre`를 설치했지만 **cron이 설치돼 있지 않았다**(GCP Ubuntu 이미지, `dpkg -l cron`이 `un`). `apt-get install -y cron`으로 설치했고 `active`·`enabled`(재부팅 후 자동 시작). 다음 03:30 실행을 `/var/log/findtheatre/backup.log`로 확인한다. 가이드의 서버 준비에 cron 설치·활성화를 넣는다.
   - 동기화 결과: 10월 1일 `SUCCESS`(23분, 차단 재시도 7회). 9월 29·30일은 배포로 앱 컨테이너가 새로 만들어져 로그가 없다(DB로 실행만 확인). 날짜별 표는 `docs/kopis-daily-sync-plan.md`.
 
 ## 7단계. 감시와 알림
