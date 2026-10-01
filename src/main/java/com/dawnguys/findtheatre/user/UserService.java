@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class UserService {
 
         private final UserRepository userRepository;
+        private final UserOAuthAccountRepository userOAuthAccountRepository;
         private final PasswordEncoder passwordEncoder;
         private final EmailVerificationService emailVerificationService;
         private final AuthService authService;
@@ -123,6 +124,12 @@ public class UserService {
                                 throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
                         }
                 }
+
+                // 연동된 소셜 계정(user_oauth_accounts)을 먼저 지우지 않으면
+                // user_id 외래키 제약 때문에 사용자 삭제가 실패한다.
+                // SQL의 ON DELETE CASCADE는 안전망이고, 명시적으로 지우는 쪽을 기본으로 둔다
+                // (영속성 컨텍스트/테스트 환경에서 DB 트리거에만 의존하지 않기 위함).
+                userOAuthAccountRepository.deleteAllByUser_Id(id);
 
                 userRepository.delete(user);
                 authService.logout(id);
