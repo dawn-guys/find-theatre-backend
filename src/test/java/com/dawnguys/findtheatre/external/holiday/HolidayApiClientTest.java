@@ -67,6 +67,24 @@ class HolidayApiClientTest {
     }
 
     @Test
+    void 인증키의_특수문자는_인코딩해서_보낸다() {
+        // given: Encoding 키(%2B 등)를 넣어도 한 번만 인코딩되고, '+'가 그대로 나가 공백으로 읽히지 않아야 한다.
+        RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
+        MockRestServiceServer keyServer = MockRestServiceServer.bindTo(builder).build();
+        HolidayApiClient client = new HolidayApiClient(builder.build(),
+                new HolidayApiProperties(BASE_URL, "ab%2Bc%2Fd%3D%3D"));
+        keyServer.expect(request -> assertThat(request.getURI().getRawQuery())
+                        .contains("serviceKey=ab%2Bc%2Fd%3D%3D"))
+                .andRespond(withSuccess(EMPTY_RESPONSE, MediaType.APPLICATION_XML));
+
+        // when
+        client.fetchHolidays(2026);
+
+        // then
+        keyServer.verify();
+    }
+
+    @Test
     void 공휴일이_한_건이어도_목록으로_읽는다() {
         server.expect(requestTo(startsWith(BASE_URL + "/getRestDeInfo?")))
                 .andRespond(withSuccess(SINGLE_RESPONSE, MediaType.APPLICATION_XML));

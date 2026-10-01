@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.DefaultUriBuilderFactory;
 
 @Configuration
 @RequiredArgsConstructor
@@ -28,13 +27,8 @@ public class HolidayClientConfig {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(READ_TIMEOUT);
 
-        // 인증키에 들어 있는 +, /, = 를 기본 모드(URI_COMPONENT)는 인코딩하지 않아 '+'가 공백으로 읽힌다.
-        // 쿼리 값을 모두 인코딩하도록 VALUES_ONLY를 쓴다.
-        DefaultUriBuilderFactory uriBuilderFactory = new DefaultUriBuilderFactory(holidayApiProperties.baseUrl());
-        uriBuilderFactory.setEncodingMode(DefaultUriBuilderFactory.EncodingMode.VALUES_ONLY);
-
         return RestClient.builder()
-                .uriBuilderFactory(uriBuilderFactory)
+                .baseUrl(holidayApiProperties.baseUrl())
                 .requestFactory(requestFactory)
                 .build();
     }

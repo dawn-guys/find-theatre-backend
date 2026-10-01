@@ -24,10 +24,12 @@ public class HolidayApiClient {
         HolidayApiResponse response = holidayRestClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/getRestDeInfo")
-                        .queryParam("serviceKey", holidayApiProperties.serviceKey())
+                        // 인증키의 +, /, = 가 인코딩되도록 URI 변수로 넘긴다. queryParam에 값을 바로 넣으면
+                        // 템플릿 일부로 취급돼 '+'가 그대로 나가고 서버에서 공백으로 읽힌다.
+                        .queryParam("serviceKey", "{serviceKey}")
                         .queryParam("solYear", year)
                         .queryParam("numOfRows", ROWS)
-                        .build())
+                        .build(holidayApiProperties.decodedServiceKey()))
                 .retrieve()
                 .body(HolidayApiResponse.class);
 
