@@ -32,7 +32,7 @@ public class AuthController {
 			HttpServletRequest httpRequest) {
 		// 클라이언트 IP 추출은 애플리케이션 코드가 아니라 server.tomcat.remoteip
 		// 설정(RemoteIpValve)에 위임한다. 신뢰하는 프록시 대역(internal-proxies)에서
-		// 온 요청만 X-Forwarded-For를 반영해 getRemoteAddr()를 실제 클라이언트 IP로
+		// 온 요청만 X-Forwarded-For를반영해 getRemoteAddr()를 실제 클라이언트 IP로
 		// 바꿔주기 때문에, 여기서는 항상 getRemoteAddr()만 쓰면 된다.
 		return ResponseEntity.ok(authService.login(request, httpRequest.getRemoteAddr()));
 	}
@@ -52,7 +52,7 @@ public class AuthController {
 		return ResponseEntity.noContent().build();
 	}
 
-	@Operation(summary = "소셜 로그인 코드 교환", description = "소셜 로그인 성공 후 발급된 1회용 코드를 실제 토큰으로 교환한다.")
+	@Operation(summary = "소셜 로그인 코드교환", description = "소셜 로그인 성공 후 발급된 1회용 코드를 실제 토큰으로 교환한다.")
 	@PostMapping("/oauth/exchange")
 	public ResponseEntity<TokenResponse> exchangeOAuthCode(@RequestBody OAuthExchangeRequest request) {
 		return ResponseEntity.ok(authService.exchangeOAuthCode(request.code()));

@@ -4,12 +4,15 @@ import com.dawnguys.findtheatre.auth.AuthService;
 import com.dawnguys.findtheatre.auth.email.EmailVerificationService;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import com.dawnguys.findtheatre.common.util.EmailNormalizer;
 import com.dawnguys.findtheatre.user.dto.ChangePasswordRequest;
 import com.dawnguys.findtheatre.user.dto.DeleteUserRequest;
 import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,17 +30,23 @@ public class UserService {
 
         @Transactional
         public UserResponse signup(SignupRequest request) {
-                if (userRepository.findByEmail(request.email()).isPresent()) {
+                String email = EmailNormalizer.normalize(request.email());
+
+                if (userRepository.findByEmail(email).isPresent()) {
                         throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
                 }
 
-                emailVerificationService.checkVerified(request.email());
+                emailVerificationService.checkVerified(email);
 
                 String encodedPassword = passwordEncoder.encode(request.password());
-                User user = new User(request.email(), encodedPassword);
-                User savedUser = userRepository.save(user);
+                User user = new User(email, encodedPassword);
 
-                return UserResponse.from(savedUser);
+                try {
+                        User savedUser = userRepository.save(user);
+                        return UserResponse.from(savedUser);
+                } catch (DataIntegrityViolationException e) {
+                        throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
+                }
         }
 
         @Transactional(readOnly = true)
@@ -76,9 +85,11 @@ public class UserService {
 
         @Transactional
         public void resetPassword(PasswordResetRequest request) {
-                emailVerificationService.checkVerified(request.email());
+                String email = EmailNormalizer.normalize(request.email());
 
-                User user = userRepository.findByEmail(request.email())
+                emailVerificationService.checkVerified(email);
+
+                User user = userRepository.findByEmail(email)
                                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
                 // 비밀번호 찾기/변경은 일반(LOCAL) 회원가입 계정만 지원한다.
@@ -106,10 +117,6 @@ public class UserService {
         public void deleteUser(Long id, DeleteUserRequest request) {
                 User user = findUserById(id);
 
-                // 소셜 로그인 전용 계정은 비밀번호가 없어 확인할 방법이 없다.
-                // 이미 JWT 인증을 통과한 상태이므로, 비밀번호가 있는 계정만 추가로 비밀번호 확인을 요구한다.
-                // request.password()가 null일 수 있으므로(DeleteUserRequest는 @NotBlank 없음),
-                // passwordEncoder.matches()에 null을 넘기지 않도록 먼저 null 체크를 한다.
                 if (user.getPassword() != null) {
                         if (request.password() == null
                                         || !passwordEncoder.matches(request.password(), user.getPassword())) {

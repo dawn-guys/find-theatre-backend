@@ -3,23 +3,27 @@ package com.dawnguys.findtheatre.auth.oauth;
 import com.dawnguys.findtheatre.common.util.EmailNormalizer;
 import com.dawnguys.findtheatre.user.AuthProvider;
 import com.dawnguys.findtheatre.user.User;
+import com.dawnguys.findtheatre.user.UserOAuthAccount;
+import com.dawnguys.findtheatre.user.UserOAuthAccountRepository;
 import com.dawnguys.findtheatre.user.UserRepository;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
     private final UserRepository userRepository;
+    private final UserOAuthAccountRepository userOAuthAccountRepository;
 
     @Override
     public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
@@ -37,38 +41,48 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         return new CustomOAuth2User(user, attributes);
     }
 
+    // 구글/카카오 구분 없이 동일한 정책: 이미 이 provider+providerId로 연동된 계정이 있으면
+    // 그대로 로그인. 없는데 이메일이 다른 계정과 겹치면(이메일은 provider가 검증한 것만 신뢰 —
+    // extractEmail 참고) 비밀번호 확인 없이 바로 연동한다. 이메일 소유권 검증은 이미
+    // OAuth 제공자가 한 것으로 신뢰하고, 이 앱의 "비밀번호 찾기" 기능도 동일한 신뢰 전제를
+    // 깔고 있어 일관된 정책이다.
     private User findOrCreateUser(AuthProvider provider, String providerId, String email) {
-        // 구글은 이메일로 자동 연동, 카카오는 providerId로 식별
-        if (provider == AuthProvider.GOOGLE) {
-            return userRepository.findByEmail(email)
-                    .orElseGet(() -> saveNewUser(new User(email, provider, providerId)));
+        Optional<UserOAuthAccount> existingAccount = userOAuthAccountRepository.findByProviderAndProviderId(provider,
+                providerId);
+        if (existingAccount.isPresent()) {
+            return existingAccount.get().getUser();
         }
 
-        Optional<User> existingUser = userRepository.findByProviderAndProviderId(provider, providerId);
-        if (existingUser.isPresent()) {
-            return existingUser.get();
+        if (email != null) {
+            Optional<User> existingUser = userRepository.findByEmail(email);
+            if (existingUser.isPresent()) {
+                User existing = existingUser.get();
+                linkOAuthAccount(existing, provider, providerId);
+                return existing;
+            }
         }
 
-        // 이메일이 이미 다른 계정(LOCAL/GOOGLE)에서 쓰이고 있으면 저장 전에 미리 차단.
-        // 프론트가 실패 사유를 구분해서 안내할 수 있도록 errorCode를 명시적으로 부여한다.
-        if (email != null && userRepository.findByEmail(email).isPresent()) {
-            throw new OAuth2AuthenticationException(
-                    new OAuth2Error("duplicate_email"),
-                    "이미 다른 방식으로 가입된 이메일입니다. 가입 시 이용한 방법으로 로그인해주세요.");
-        }
-
-        return saveNewUser(new User(email, provider, providerId));
+        User newUser = saveNewUser(new User(email, provider, providerId));
+        linkOAuthAccount(newUser, provider, providerId);
+        return newUser;
     }
 
-    // 동시에 같은 식별자로 최초 가입이 겹치면(예: 사용자가 두 탭에서 동시 로그인),
-    // 두 번째 저장 시도가 UNIQUE 제약에 걸려DataIntegrityViolationException이
-    // 발생할 수 있다. 이 예외는 Controller 밖(필터 단계)에서 나기 때문에
-    // GlobalExceptionHandler가 잡지 못한다.여기서 직접 잡아서, 먼저 저장에
-    // 성공한 계정을 다시 조회해 그대로 로그인시킨다.
+    private void linkOAuthAccount(User user, AuthProvider provider, String providerId) {
+        try {
+            userOAuthAccountRepository.save(new UserOAuthAccount(user, provider, providerId));
+        } catch (DataIntegrityViolationException e) {
+            // 동시 요청으로 같은 provider+providerId가 이미 연동된 것으로 간주하고 무시한다.
+            log.warn("소셜 계정 연동 중 제약조건 충돌(동시 요청으로 간주): provider={}, userId={}",
+                    provider, user.getId(), e);
+        }
+    }
+
     private User saveNewUser(User user) {
         try {
             return userRepository.save(user);
         } catch (DataIntegrityViolationException e) {
+            log.warn("소셜 로그인 사용자 저장 중 제약조건 충돌(동시 요청으로 간주하고 재조회): provider={}, email={}",
+                    user.getProvider(), user.getEmail(), e);
             if (user.getProvider() == AuthProvider.GOOGLE) {
                 return userRepository.findByEmail(user.getEmail())
                         .orElseThrow(() -> new OAuth2AuthenticationException("로그인 처리 중 오류가 발생했습니다."));
@@ -88,10 +102,6 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         }
 
         if (provider == AuthProvider.KAKAO) {
-            // 카카오는 이메일이 있어도 검증되지 않았을 수 있다(사용자가 카카오 로그인
-            // 과정에서 직접 입력한 경우 등).검증되지 않은 이메일을 신뢰하면, 타인의
-            // 이메일을 입력해 그 사람의 정상가입을 방해하는 데 악용될 수 있어
-            // is_email_verified가 true인 경우에만 사용한다.
             Object kakaoAccount = attributes.get("kakao_account");
             if (kakaoAccount instanceof Map<?, ?> accountMap) {
                 Object email = accountMap.get("email");
@@ -112,7 +122,6 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
             return (String) attributes.get("sub");
         }
         if (provider == AuthProvider.KAKAO) {
-            // 카카오의 사용자 고유 ID는 최상위 "id" 필드에 Long 타입으로 내려온다.
             Object id = attributes.get("id");
             if (id == null) {
                 throw new OAuth2AuthenticationException("사용자 식별 정보를 확인할 수 없습니다.");

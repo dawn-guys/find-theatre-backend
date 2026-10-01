@@ -16,30 +16,27 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Component
 public class OAuth2LoginFailureHandler extends SimpleUrlAuthenticationFailureHandler {
 
-    @Value("${app.oauth2.redirect-uri}")
-    private String redirectUri;
+        @Value("${app.oauth2.redirect-uri}")
+        private String redirectUri;
 
-    @Override
-    public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
-            AuthenticationException exception) throws IOException, ServletException {
-        String errorCode = "social_login_failed";
+        @Override
+        public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
+                        AuthenticationException exception) throws IOException, ServletException {
 
-        if (exception instanceof OAuth2AuthenticationException oauth2Exception) {
-            log.warn("OAuth2 로그인 실패: errorCode={}, description={}",
-                    oauth2Exception.getError().getErrorCode(),
-                    oauth2Exception.getError().getDescription(), exception);
+                String errorCode = "social_login_failed";
 
-            if ("duplicate_email".equals(oauth2Exception.getError().getErrorCode())) {
-                errorCode = "duplicate_email";
-            }
-        } else {
-            log.warn("OAuth2 로그인 실패: {}", exception.getMessage(), exception);
+                if (exception instanceof OAuth2AuthenticationException oauth2Exception) {
+                        log.warn("OAuth2 로그인 실패: errorCode={}, description={}",
+                                        oauth2Exception.getError().getErrorCode(),
+                                        oauth2Exception.getError().getDescription(), exception);
+                } else {
+                        log.warn("OAuth2 로그인 실패: {}", exception.getMessage(), exception);
+                }
+
+                String targetUrl = UriComponentsBuilder.fromUriString(redirectUri)
+                                .queryParam("error", errorCode)
+                                .build().toUriString();
+
+                getRedirectStrategy().sendRedirect(request, response, targetUrl);
         }
-
-        String targetUrl = UriComponentsBuilder.fromUriString(redirectUri)
-                .queryParam("error", errorCode)
-                .build().toUriString();
-
-        getRedirectStrategy().sendRedirect(request, response, targetUrl);
-    }
 }
