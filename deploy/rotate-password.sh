@@ -32,9 +32,10 @@ cleanup() {
 	case "$phase" in
 	prepare) rm -f "$tmp" "$backup" ;;
 	critical)
-		echo "중단: DB 비밀번호를 바꾸는 도중에 멈췄습니다. DB가 새 비밀번호일 수 있습니다.
+		echo "중단: DB 비밀번호를 바꾸는 도중에 멈췄거나 결과를 확인하지 못했습니다. DB가 새 비밀번호일 수 있습니다.
 새 값 파일($tmp)과 이전 환경 파일($backup)을 남겼습니다(내용은 출력하지 마세요).
-같은 명령을 다시 실행하면 DB 비밀번호를 새로 정하고 환경 파일과 맞춥니다. 성공하면 남은 두 파일을 지우세요:
+DB가 떠 있는지 확인한 뒤 같은 명령을 다시 실행하면 DB 비밀번호를 새로 정하고 환경 파일과 맞춥니다.
+성공하면 남은 두 파일을 지우세요:
   sudo deploy/rotate-password.sh db" >&2
 		;;
 	esac
@@ -59,12 +60,16 @@ alter_db_password() {
 }
 
 # 2. DB 비밀번호를 바꾼다. 이 명령을 시작하는 순간부터 중단되면 두 파일을 남긴다.
-# 명령이 실패하면(DB에 접속하지 못함 등) DB와 환경 파일이 그대로다.
+# 명령이 실패해도 변경은 적용됐을 수 있다(적용 직후 연결이 끊긴 경우 등). 원래 값으로 다시 설정해 확인되면
+# 아무것도 바뀌지 않은 것이고, 그것도 실패하면 DB 상태를 알 수 없으므로 두 파일을 남긴다.
 if [[ "$key" == DB_PASSWORD ]]; then
 	phase=critical
 	if ! alter_db_password "$new"; then
-		phase=prepare
-		die "DB 비밀번호를 바꾸지 못했습니다. 아무것도 바뀌지 않았습니다."
+		if [[ "$old" != *"'"* ]] && alter_db_password "$old"; then
+			phase=prepare
+			die "DB 비밀번호를 바꾸지 못해 원래 값으로 다시 설정했습니다. 아무것도 바뀌지 않았습니다."
+		fi
+		die "DB 비밀번호를 바꾸지 못했고, 원래 값으로 다시 설정하지도 못해 DB 상태를 확인할 수 없습니다."
 	fi
 fi
 
