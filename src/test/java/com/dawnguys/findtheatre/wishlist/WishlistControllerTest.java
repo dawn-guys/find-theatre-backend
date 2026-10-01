@@ -1,5 +1,7 @@
 package com.dawnguys.findtheatre.wishlist;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -202,6 +204,28 @@ class WishlistControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].name").value("PF-MINE"));
+	}
+
+	@Test
+	void 캘린더는_공연시간_안내에서_뽑은_공연_요일을_내려준다() throws Exception {
+		Performance performance = performanceRepository.save(Performance.builder()
+				.kopisId("PF-API-SHOW-DAYS")
+				.name("PF-SHOW-DAYS")
+				.genre("연극")
+				.startDate(TODAY)
+				.endDate(TODAY.plusDays(1))
+				.showTimeGuidance("토요일 ~ 일요일(15:00), 화요일(19:30), HOL(15:00)")
+				.theatre(theatre)
+				.build());
+		performances.add(performance);
+		wish(user, performance);
+		wish(user, performance("PF-NO-GUIDANCE", TODAY, TODAY.plusDays(1), false));
+
+		mockMvc.perform(asUser(get("/api/wishlists/calendar").param("month", "2026-09"), user))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].name").value("PF-NO-GUIDANCE"))
+				.andExpect(jsonPath("$[0].showDays").value(nullValue()))
+				.andExpect(jsonPath("$[1].showDays").value(contains("TUESDAY", "SATURDAY", "SUNDAY")));
 	}
 
 	/**

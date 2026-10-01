@@ -1,11 +1,17 @@
 package com.dawnguys.findtheatre.wishlist.dto;
 
+import com.dawnguys.findtheatre.performance.ShowDays;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * 찜 캘린더 한 칸에 놓일 공연. 날짜별 그룹핑은 프론트가 하고, 서버는 "최근에 찜한 것이 먼저" 순서만
  * 보장한다.
+ *
+ * <p>showDays는 공연 기간 중 실제로 공연하는 요일(MONDAY~SUNDAY)이다. 프론트는 startDate~endDate 중
+ * 이 요일에 해당하는 날에만 공연을 놓는다. null이면 요일을 알 수 없으므로 기간 전체에 놓는다.
  */
 public record WishlistCalendarResponse(
 		Long performanceId,
@@ -15,6 +21,7 @@ public record WishlistCalendarResponse(
 		String genre,
 		LocalDate startDate,
 		LocalDate endDate,
+		List<DayOfWeek> showDays,
 		OffsetDateTime wishedAt,
 		boolean isWished) {
 
@@ -27,6 +34,7 @@ public record WishlistCalendarResponse(
 				projection.genre(),
 				projection.startDate(),
 				projection.endDate(),
+				ShowDays.parse(projection.showTimeGuidance()),
 				projection.wishedAt(),
 				true);
 	}
