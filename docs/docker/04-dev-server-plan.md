@@ -373,7 +373,14 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **모든 서버 작업에 지키는 규칙**
 
-- 06:00~07:10(dev 동기화)에는 배포·재기동·비밀번호 교체를 하지 않는다. 앱이 다시 시작되면 진행 중인 동기화가 기록 없이 끊긴다. 03:30 전후 몇 분(백업)도 피한다.
+- 05:50부터 그날 동기화가 끝났다는 로그를 확인할 때까지는 배포·재기동·비밀번호 교체를 하지 않는다. 앱이 다시 시작되면 진행 중인 동기화가 기록 없이 끊기고, 06:00에 앱이 뜨는 중이면 그날 실행을 건너뛴다. 실행 시간 한도(110분, `KopisSyncScheduler.TIME_LIMIT`)는 새 KOPIS 호출을 시작하지 않는 기준일 뿐이라 07:50에 정확히 끝난다는 보장이 없다. 그래서 시각이 아니라 종료 로그로 판단한다. 아래 명령에 `완료`·`일부 실패`·`중단` 중 하나가 나와야 한다. 예상하지 못한 예외로 끝나면 스프링의 `Unexpected error` 줄이 대신 나온다. 08:00이 지나도 아무 줄도 없으면 배포하지 말고 원인을 먼저 본다.
+
+  ```bash
+  sudo deploy/compose.sh logs --since "$(TZ=Asia/Seoul date +%F)T06:00:00+09:00" app \
+    | grep -E "KOPIS 일일 동기화 (완료|일부 실패|중단)|Unexpected error occurred in scheduled task"
+  ```
+
+- 03:30 전후 몇 분(백업)도 피한다.
 - 배포하면 앱 컨테이너가 새로 만들어져 앱 로그가 사라진다. 로그에서 확인할 것(동기화 결과 등)은 배포 전에 뽑아 둔다.
 - 서비스가 멈추는 작업(비밀번호 교체, 브랜치 전환 배포)은 프론트에 시각을 미리 알린다.
 
@@ -398,16 +405,28 @@ GCP VM 한 대에 개발 서버를 올린다. 앱·PostGIS·Valkey·Caddy를 모
 
 **D. 서버를 main으로 전환 (C 병합 직후, 동기화 시간대 밖)**
 
-서버의 로컬 `main`은 clone한 때의 옛 커밋이다. `git checkout main` 후 바로 `deploy.sh`를 실행하면 이미 적용한 `001` 스크립트를 새 변경으로 보고 `STOP_SCHEMA`로 멈춘다. 로컬 `main`을 원격과 맞춘 뒤 배포한다.
+서버의 로컬 `main`은 clone한 때의 옛 커밋이다. `git checkout main` 후 바로 `deploy.sh`를 실행하면 이미 적용한 `001` 스크립트를 새 변경으로 보고 `STOP_SCHEMA`로 멈춘다. 그래서 로컬 `main`을 원격과 맞춘 뒤 배포한다.
+
+그런데 맞추고 나면 `deploy.sh`는 같은 커밋끼리 비교하므로 스키마 검사가 항상 비어 통과한다. main에 아직 적용하지 않은 번호 SQL이 있어도 잡지 못한다. 그래서 **전환하기 전에** 지금 서버가 실행 중인 커밋(배포 브랜치)과 `origin/main` 사이를 `deploy.sh`와 같은 조건으로 직접 비교한다.
 
 ```bash
 cd /opt/findtheatre/repo
 git status --short                 # 비어 있어야 한다
 git fetch
-git checkout -B main origin/main   # 로컬 main을 원격 main으로 맞춘다
-sudo deploy/deploy.sh              # 변경이 없으면 SUCCESS로 끝난다
+git log -1 --format='%h %s' HEAD   # 지금 실행 중인 커밋(배포 브랜치의 마지막 배포)
+git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어야 아래로 진행
 ```
 
+- 마지막 줄의 출력이 **비어 있으면** 서버 DB에 더 적용할 스키마 변경이 없다. 전환하고 배포한다.
+
+  ```bash
+  git checkout -B main origin/main   # 로컬 main을 원격 main으로 맞춘다
+  sudo deploy/deploy.sh              # 코드 차이가 없으면 다시 빌드만 하고 SUCCESS로 끝난다
+  ```
+
+- **파일이 나오면** 전환하지 않는다. 가이드의 "스키마 변경이 있는 배포" 절차(백업 → 그 SQL 적용 → 확인)를 먼저 마친 뒤 위 두 줄을 실행한다. 전환 뒤에는 `deploy.sh`가 이 변경을 다시 잡지 않으므로 순서를 바꾸지 않는다.
+
+- [ ] 전환 전 비교 결과(비어 있음 또는 적용한 SQL)를 기록한다.
 - [ ] `deploy.log`에 `SUCCESS main ...`이 남고 서버 밖에서 API가 정상이다.
 - [ ] 원격의 `chore/dev-server-deploy` 브랜치를 지운다(squash 병합 뒤에는 더 쓰지 않는다).
 - [ ] 이후 배포는 main에 PR이 병합될 때마다 `sudo deploy/deploy.sh` 한 번이다.
