@@ -43,5 +43,14 @@ SQL
 }
 
 printf '%-32s %12s %12s\n' "테이블" "백업 복원본" "지금 DB"
-join -a1 -a2 -e '-' -o '0,1.2,2.2' <(counts "$TEST_DB") <(counts "") \
-	| awk '{ printf "%-32s %12s %12s%s\n", $1, $2, $3, ($2 == $3 ? "" : "  <- 다름") }'
+report="$(join -a1 -a2 -e '-' -o '0,1.2,2.2' <(counts "$TEST_DB") <(counts "") \
+	| awk '{ printf "%-32s %12s %12s%s\n", $1, $2, $3, ($2 == $3 ? "" : "  <- 다름") }')"
+echo "$report"
+
+# 행 수가 다르거나 한쪽에만 있는 테이블이 있으면 실패로 끝낸다.
+diffs="$(grep -c -- '<- 다름' <<<"$report" || true)"
+if ((diffs > 0)); then
+	echo "실패: $diffs개 테이블이 다릅니다. 백업 뒤에 데이터가 바뀌었을 수 있으니, 백업 직후 다시 실행해 같은지 확인하세요." >&2
+	exit 1
+fi
+echo "일치: 모든 테이블의 행 수가 같습니다."

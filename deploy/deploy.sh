@@ -58,7 +58,12 @@ if [[ -n "$running_image" ]]; then
 	docker tag "$running_image" "$IMAGE:previous"
 fi
 
-repo_git merge --ff-only --quiet "$target"
+# 서버에서 만든 추적되지 않는 파일이 새 커밋의 파일과 겹치면 git이 병합을 거부한다. 이때 저장소와 앱은 그대로다.
+if ! repo_git merge --ff-only --quiet "$target"; then
+	new_sha="$(repo_git rev-parse --short "$target")"
+	record FAIL_PULL "원격 커밋을 받지 못함. 저장소·앱 그대로"
+	die "원격 커밋을 받지 못했습니다. 위 git 메시지를 보고, 서버에서 만든 파일(git status의 ??)을 옮긴 뒤 다시 실행하세요."
+fi
 new_sha="$(repo_git rev-parse --short HEAD)"
 echo "배포: $branch $prev_sha -> $new_sha"
 
@@ -73,7 +78,7 @@ if ! compose build app; then
 	exit 1
 fi
 
-if compose up -d --no-build app && wait_for_app; then
+if compose up -d --no-build app && app_ready; then
 	record SUCCESS
 	# 태그가 없어진 이전 이미지를 지운다(previous 태그가 붙은 직전 이미지는 남는다).
 	docker image prune -f >/dev/null
@@ -81,21 +86,21 @@ if compose up -d --no-build app && wait_for_app; then
 fi
 
 # 스택 트레이스 끝부분만 보면 원인이 잘리므로 ERROR·예외·Caused by 줄만 골라 보여준다.
-echo "앱이 ${HEALTH_TIMEOUT}초 안에 응답하지 않았습니다. 로그의 오류 줄:" >&2
+echo "앱이 ${HEALTH_TIMEOUT}초 안에 응답하지 않았거나 DB·Valkey 연결 확인에 실패했습니다. 로그의 오류 줄:" >&2
 compose logs --no-log-prefix --tail 500 app 2>/dev/null \
 	| grep -E ' ERROR |^[a-zA-Z_$.]+(Exception|Error)(: |$)|^Caused by: ' | tail -15 >&2 || true
 echo "전체 로그: sudo deploy/compose.sh logs --tail 200 app" >&2
 
 if [[ -z "$running_image" ]]; then
-	record FAIL "시작 실패. 되돌릴 이전 이미지가 없음"
+	record FAIL "새 버전 확인 실패. 되돌릴 이전 이미지가 없음"
 	exit 1
 fi
 
 docker tag "$IMAGE:previous" "$IMAGE:latest"
 rollback_repo
-if compose up -d --no-build --force-recreate app && wait_for_app; then
-	record ROLLBACK "시작 실패. 이전 이미지와 $prev_sha로 되돌림"
+if compose up -d --no-build --force-recreate app && app_ready; then
+	record ROLLBACK "새 버전 확인 실패. 이전 이미지와 $prev_sha로 되돌림"
 	exit 1
 fi
-record ROLLBACK_FAILED "시작 실패 후 이전 이미지로도 응답하지 않음. 가이드의 '복구가 실패했을 때'를 보세요"
+record ROLLBACK_FAILED "새 버전 확인 실패 후 이전 이미지로도 확인 실패. 가이드의 '복구가 실패했을 때'를 보세요"
 exit 2

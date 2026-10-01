@@ -44,3 +44,23 @@ wait_for_app() {
 	done
 	return 1
 }
+
+# HEALTH_PATH는 DB·Valkey 없이도 200을 돌려준다. 앱은 시작할 때 DB 스키마를 검사하지만 Valkey에는
+# 요청이 올 때 처음 접속하므로, 없는 계정으로 로그인해 DB 조회와 Valkey 기록을 모두 거치게 한다.
+# 4xx면 연결 정상, 5xx면 연결 실패다. 같은 계정으로 여러 번 실패하면 로그인 잠금(429)이 걸려 DB 조회를
+# 건너뛰므로, 확인할 때마다 다른 이메일을 쓴다(실패 기록은 Valkey에서 만료된다).
+check_connections() {
+	local code email
+	email="connection-check-$(date +%s)-$RANDOM@example.com"
+	code="$(compose exec -T app curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+		-H 'Content-Type: application/json' \
+		-d "{\"email\":\"$email\",\"password\":\"x\"}" \
+		http://localhost:8080/api/auth/login)" || code="응답 없음"
+	echo "DB·Valkey 연결 확인 요청 응답: $code"
+	[[ "$code" == 4* ]]
+}
+
+# 앱이 응답하고 DB·Valkey에도 연결되는지. 배포와 비밀번호 교체의 성공 판정에 쓴다.
+app_ready() {
+	wait_for_app && check_connections
+}
