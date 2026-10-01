@@ -72,8 +72,9 @@ public class WishlistController {
 	@Operation(summary = "찜 캘린더 조회 (월별)",
 			description = "찜한 공연 중 공연 기간이 해당 월에 걸치는 것만 반환한다. 페이징 없이 전체를 최근 찜순으로 내려주고, "
 					+ "날짜별 그룹핑은 프론트가 한다. 월간/주간 캘린더, 바텀시트, 홈의 '오늘 나의 공연'이 이 응답 하나를 함께 쓴다. "
-					+ "showDays는 공연하는 요일(MONDAY~SUNDAY)로, 프론트는 공연 기간 중 이 요일에만 표시한다. "
-					+ "null이면 요일 정보가 없으므로 기간 전체에 표시한다.")
+					+ "showDays는 공연하는 요일(MONDAY~SUNDAY), showsOnHolidays는 공휴일 공연 여부다. "
+					+ "프론트는 공연 기간 중 요일이 showDays에 있거나, 공휴일(GET /api/holidays)이면서 showsOnHolidays인 날에 표시한다. "
+					+ "showDays가 null이면 공연하는 날을 알 수 없으므로 기간 전체에 표시한다.")
 	@ApiResponse(responseCode = "200", description = "조회 성공")
 	@ApiResponse(responseCode = "400", description = "month가 yyyy-MM 형식이 아니거나 누락됨",
 			content = @Content(mediaType = "application/problem+json",

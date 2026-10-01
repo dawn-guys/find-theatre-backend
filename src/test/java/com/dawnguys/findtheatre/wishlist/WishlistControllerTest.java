@@ -225,7 +225,9 @@ class WishlistControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].name").value("PF-NO-GUIDANCE"))
 				.andExpect(jsonPath("$[0].showDays").value(nullValue()))
-				.andExpect(jsonPath("$[1].showDays").value(contains("TUESDAY", "SATURDAY", "SUNDAY")));
+				.andExpect(jsonPath("$[0].showsOnHolidays").value(false))
+				.andExpect(jsonPath("$[1].showDays").value(contains("TUESDAY", "SATURDAY", "SUNDAY")))
+				.andExpect(jsonPath("$[1].showsOnHolidays").value(true));
 	}
 
 	/**

@@ -9,14 +9,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * KOPIS 공연시간 안내(dtguidance)에서 공연하는 요일만 뽑아낸다.
+ * KOPIS 공연시간 안내(dtguidance)에서 뽑아낸 공연 요일과 공휴일 공연 여부.
  *
  * <p>원문은 "화요일 ~ 금요일(19:30), 토요일 ~ 일요일(14:00,18:00), HOL(14:00)"처럼
  * "요일[ ~ 요일](시각,...)" 덩어리를 ", "로 이어 붙인 형태다. 시각은 쓰지 않으므로 괄호 안은 버린다.
- * HOL(공휴일)은 요일이 아니라 무시하고, "HOL ~ 토요일"처럼 범위 한쪽이 HOL이면 요일 쪽만 취한다.
+ * HOL은 공휴일이다. "HOL ~ 토요일"처럼 범위 한쪽이 HOL이면 범위로 펼치지 않고 "공휴일과 토요일"로 읽는다.
+ *
+ * @param days 월요일부터 일요일 순으로 정렬한 공연 요일. HOL만 있으면 빈 목록이다.
+ * @param holidays 공휴일에도 공연하는지(HOL 포함 여부)
  */
-public final class ShowDays {
+public record ShowDays(List<DayOfWeek> days, boolean holidays) {
 
+    private static final String HOLIDAY = "HOL";
     private static final Pattern TIMES = Pattern.compile("\\([^)]*\\)");
     private static final Pattern RANGE = Pattern.compile("\\s*~\\s*");
     private static final Pattern DAY = Pattern.compile("([월화수목금토일])요일");
@@ -30,22 +34,24 @@ public final class ShowDays {
             "토", DayOfWeek.SATURDAY,
             "일", DayOfWeek.SUNDAY);
 
-    private ShowDays() {
-    }
-
     /**
-     * 월요일부터 일요일 순으로 정렬한 공연 요일. 안내가 없거나 요일을 하나도 못 찾으면(HOL만 있는 경우 등)
-     * null을 돌려준다. 빈 목록이 "공연하는 요일이 없다"로 읽히지 않도록, "알 수 없음"은 null로 구분한다.
+     * 안내가 없거나 요일도 HOL도 하나 못 찾으면 null을 돌려준다. "공연하는 날을 알 수 없음"을
+     * "요일 공연 없음(공휴일만)"과 구분하기 위해서다.
      */
-    public static List<DayOfWeek> parse(String showTimeGuidance) {
+    public static ShowDays parse(String showTimeGuidance) {
         if (showTimeGuidance == null || showTimeGuidance.isBlank()) {
             return null;
         }
         Set<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
+        boolean holidays = false;
         for (String chunk : TIMES.matcher(showTimeGuidance).replaceAll("").split(",")) {
             String[] ends = RANGE.split(chunk.trim());
-            DayOfWeek from = dayOf(ends[0]);
-            DayOfWeek to = ends.length > 1 ? dayOf(ends[ends.length - 1]) : null;
+            String first = ends[0].trim();
+            String last = ends[ends.length - 1].trim();
+            holidays |= HOLIDAY.equals(first) || HOLIDAY.equals(last);
+
+            DayOfWeek from = dayOf(first);
+            DayOfWeek to = dayOf(last);
             if (from != null && to != null) {
                 addRange(days, from, to);
             } else if (from != null) {
@@ -54,11 +60,14 @@ public final class ShowDays {
                 days.add(to);
             }
         }
-        return days.isEmpty() ? null : List.copyOf(days);
+        if (days.isEmpty() && !holidays) {
+            return null;
+        }
+        return new ShowDays(List.copyOf(days), holidays);
     }
 
     private static DayOfWeek dayOf(String token) {
-        Matcher matcher = DAY.matcher(token.trim());
+        Matcher matcher = DAY.matcher(token);
         return matcher.matches() ? DAYS.get(matcher.group(1)) : null;
     }
 
