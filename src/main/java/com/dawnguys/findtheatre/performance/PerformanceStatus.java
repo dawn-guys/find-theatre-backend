@@ -32,14 +32,19 @@ public enum PerformanceStatus {
         if (startDate != null && today.isBefore(startDate)) {
             return UPCOMING;
         }
-        if (isEnded(endDate, openRun, today)) {
+        if (isEnded(endDate, today)) {
             return ENDED;
         }
         return ONGOING;
     }
 
-    /** 찜 목록 정렬의 그룹 판정과 같은 규칙. WishlistRepository의 JPQL ORDER BY와 짝을 맞춰 유지한다. */
-    public static boolean isEnded(LocalDate endDate, boolean openRun, LocalDate today) {
-        return !openRun && endDate != null && today.isAfter(endDate);
+    /**
+     * openRun=true여도 endDate가 지나면 종료로 본다. openRun인데 endDate가 지난 데이터는
+     * 원본(KOPIS) 갱신이 안 된 것일 뿐, 실제로는 종료된 공연으로 확인됨.
+     * 정상적으로 계속되는 오픈런 공연은 endDate 자체가 계속 미래로 갱신되므로,
+     * openRun 여부와 무관하게 endDate만으로 판단해도 정확하다.
+     */
+    public static boolean isEnded(LocalDate endDate, LocalDate today) {
+        return endDate != null && today.isAfter(endDate);
     }
 }

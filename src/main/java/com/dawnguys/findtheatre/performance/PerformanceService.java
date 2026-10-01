@@ -32,7 +32,7 @@ public class PerformanceService {
 
         @Transactional(readOnly = true)
         public Page<PerformanceListResponse> getPerformances(Pageable pageable) {
-                return performanceRepository.findAll(pageable)
+                return performanceRepository.findAllOrderByStatus(PerformanceStatus.today(), pageable)
                                 .map(PerformanceListResponse::from);
         }
 
@@ -83,9 +83,6 @@ public class PerformanceService {
                                 .toList();
         }
 
-        // 같은 이름의 구/군이 여러 시/도에 걸쳐 존재해서(예: "중구"가 서울/대구/부산에 다 있음),
-        // 시/도 없이 구/군만 넘어오면 의도치 않게 전국의 동명 구/군이 다 검색된다.
-        // 이를 막기 위해 구/군을 지정했다면 시/도도 반드시 같이 지정하도록 강제한다.
         private void validateDistrictRequiresArea(PerformanceSearchCondition condition) {
                 boolean hasDistricts = condition.districts() != null && !condition.districts().isEmpty();
                 boolean hasAreas = condition.areas() != null && !condition.areas().isEmpty();
