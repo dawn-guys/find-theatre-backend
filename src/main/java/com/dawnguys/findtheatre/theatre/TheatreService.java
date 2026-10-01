@@ -58,7 +58,7 @@ public class TheatreService {
 		Map<Long, List<Performance>> performancesByTheatreId = performanceRepository
 				.findByTheatreIdIn(theatreIds).stream()
 				.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()),
-						today) == PerformanceStatus.ONGOING)
+						today) != PerformanceStatus.ENDED)
 				.collect(Collectors.groupingBy(p -> p.getTheatre().getId()));
 
 		Long nearestTheatreId = theatres.isEmpty() ? null : theatres.get(0).getId();
@@ -82,7 +82,7 @@ public class TheatreService {
 			throw new BusinessException(ErrorCode.THEATRE_NOT_FOUND);
 		}
 		LocalDate today = PerformanceStatus.today();
-		List<Performance> performances = performanceRepository.findByTheatreIdWithTicketingSites(theatreId).stream().filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()), today) == PerformanceStatus.ONGOING).toList();
+		List<Performance> performances = performanceRepository.findByTheatreIdWithTicketingSites(theatreId).stream().filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()), today) != PerformanceStatus.ENDED).toList();
 		Set<Long> wishedIds = findWishedIds(performances, userId);
 		return performances.stream()
 				.map(performance -> PerformanceResponse.of(performance, wishedIds.contains(performance.getId())))
