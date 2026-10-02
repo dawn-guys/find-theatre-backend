@@ -22,7 +22,7 @@
 | [configuration.md](configuration.md) | 모두 | 01 (작성 완료) |
 | [local-setup-guide.md](local-setup-guide.md) | 팀원 로컬 | 02 (기존 `docs/local-setup-guide.md`를 옮겨 다시 작성함) |
 | [../sql/README.md](../sql/README.md) | 서버 DB 관리, 스키마를 바꾸는 PR 작성자 | 03 (작성 완료) |
-| `server-deploy-guide.md` | 개발·운영 서버 | 04에서 작성, 05에서 운영 차이 추가 |
+| [server-deploy-guide.md](server-deploy-guide.md) | 개발·운영 서버 | 04 (작성 완료. 05에서 운영 차이 추가) |
 
 개발 서버와 운영 서버는 절차가 같고 값만 다르므로 가이드를 하나로 두고 "환경별 차이" 표로 관리한다. 인프라가 달라지면(예: 운영만 관리형 DB) 해당 섹션만 나눈다.
 
