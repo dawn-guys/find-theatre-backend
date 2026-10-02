@@ -56,7 +56,24 @@ sudo deploy/deploy.sh
 ```
 
 - `deploy.sh`가 하는 일: 원격 커밋 받기 → 새 번호 SQL이 있으면 멈춤 → 실행 중인 이미지를 `previous`로 보관 → 빌드 → 앱 교체 → 판정(앱 안에서 상태 확인이 200 `UP`, 즉 DB·Valkey까지 연결됨) → 실패하면 이전 이미지와 이전 커밋으로 되돌림. 되돌린 이전 버전이 상태 확인 경로가 생기기 전 것이면 예전 방식(API 문서 + 연결 확인)으로 판정한다.
-- `deploy.sh`는 앱만 바꾼다. **Caddy 설정(`deploy/Caddyfile`, `docker-compose.server.yml`의 caddy)이 바뀐 커밋**이면 `git pull --ff-only` → `sudo deploy/apply-caddy.sh` → `sudo deploy/deploy.sh` 순서로 한다("11. 감시 계정과 Caddy 설정"). 새 환경값이 필요한 변경이면 PR 설명의 적용 순서를 따른다.
+- `deploy.sh`는 앱만 바꾼다. **Caddy 설정(`deploy/Caddyfile`, `docker-compose.server.yml`의 caddy)이 바뀐 커밋**은 아래 "Caddy 설정이 바뀐 커밋 배포"를 따른다.
+
+**Caddy 설정이 바뀐 커밋 배포**
+
+Caddy를 앱보다 먼저 바꿔야 해서 코드를 직접 받는다. 그러면 `deploy.sh`는 받은 뒤의 커밋을 "이전 커밋"으로 기록하므로 번호 SQL 검사(`STOP_SCHEMA`)가 비고, 실패해도 저장소를 되돌리지 않는다. 그래서 받기 전에 이전 커밋을 적고 SQL을 직접 확인한다.
+
+```bash
+cd /opt/findtheatre/repo
+git fetch
+git rev-parse --short HEAD                                       # 이전 커밋. 적어 둔다
+git diff --name-only HEAD '@{u}' -- 'docs/sql/[0-9]*.sql'        # 비어 있어야 한다. 나오면 "3." 절차를 먼저
+git pull --ff-only
+sudo deploy/apply-caddy.sh                                       # 실패하면 여기서 멈춘다(앱 배포 안 함)
+sudo deploy/deploy.sh
+```
+
+- `apply-caddy.sh`가 실패하면: 설정을 고치거나, 저장소를 이전 커밋으로 되돌리고(`git reset --hard <이전 커밋>`) `sudo deploy/apply-caddy.sh`를 다시 실행해 이전 Caddy 설정으로 돌아간다.
+- `deploy.sh`가 `ROLLBACK`이면: 이미지는 이전 것으로 돌아갔지만 저장소와 Caddy는 새 커밋에 있다. 이전 상태로 맞추려면 `git reset --hard <이전 커밋>` → `sudo deploy/apply-caddy.sh`. 새 Caddy 설정이 이전 앱과 함께 동작해도 되는 변경(예: 경로 차단 추가)이면 그대로 두고 원인을 고쳐 다시 배포한다.
 - 걸리는 시간: 코드가 바뀌면 1~2분, 실패해서 되돌리면 최대 약 4분.
 - 끝나면 결과를 확인한다.
 
@@ -458,9 +475,15 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
    sudo deploy/apply-caddy.sh
    ```
 
-   `apply-caddy.sh`는 새 설정을 먼저 검사하고(실패하면 실행 중인 Caddy는 그대로), 통과하면 Caddy를 다시 만든 뒤 외부 응답을 확인한다: API 문서 200, 상태 확인 무인증 401, `/actuator`·다른 Actuator 경로·health 하위 경로·지표 404. Caddy를 다시 만드는 몇 초 동안 외부 연결이 끊긴다.
+   `apply-caddy.sh`는 새 설정을 먼저 검사하고(실패하면 실행 중인 Caddy는 그대로), 통과하면 Caddy를 다시 만든 뒤 외부 응답을 확인한다: 상태 확인 무인증 401, `/actuator`·다른 Actuator 경로·health 하위 경로·지표 404, API 문서 200. Caddy를 다시 만드는 몇 초 동안 외부 연결이 끊긴다.
+   - **보호 규칙(401·404)이 하나라도 다르면 Caddy를 멈춰 외부 연결을 막는다.** 상태 확인이나 지표가 공개된 채로 두지 않기 위해서다. 설정을 고쳐 다시 실행하거나, 아래 "Caddy 설정이 바뀐 커밋 배포"의 이전 커밋으로 저장소를 되돌린 뒤 다시 실행한다.
+   - API 문서만 200이 아니면 앱 쪽 문제일 수 있어 경고만 한다.
 
-5. 감시 계정으로 확인한다: `curl -u monitor:<비밀번호> https://<도메인>/actuator/health` → `{"status":"UP"}`
+5. 감시 계정으로 확인한다. 비밀번호는 명령줄에 쓰지 않고, 입력 요청이 나오면 넣는다(셸 기록과 프로세스 목록에 남지 않게).
+
+   ```bash
+   curl -u monitor https://<도메인>/actuator/health    # → {"status":"UP"}
+   ```
 
 **상태 확인이 DOWN을 알리기까지 걸리는 시간**: DB가 멈추면 약 30초, Valkey가 멈추면 약 60초 뒤에 503 `DOWN`이 나온다(연결 대기 한도). 감시 서비스는 시간 초과도 실패로 보므로 알림은 온다. 더 빨리 알리려면 앱의 연결 대기 한도를 줄여야 하는데, 평소 요청에도 영향을 주므로 따로 정한다.
 
