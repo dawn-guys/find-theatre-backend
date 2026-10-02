@@ -135,6 +135,7 @@ class UserServiceTest {
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         stubScript(5L);
+        when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
 
         // when & then
         BusinessException exception = catchThrowableOfType(
@@ -146,9 +147,25 @@ class UserServiceTest {
         // 탈취된 토큰으로 무차별 대입을 시도했을 가능성에 대비해, 잠기는 순간 세션도 강제 로그아웃해야 한다.
         verify(authService).logout(USER_ID);
         verify(userRepository, never()).delete(any());
-        // 보안 핵심: 임계치에 도달한 시점에 바로 거부돼야 하고, 비밀번호 비교 자체가 실행되면 안 된다
-        // (동시 요청이 이 단계를 전부 통과해버리는 레이스 컨디션을 막기 위한 설계).
-        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void 다섯번째_시도에서_비밀번호가_맞으면_잠기지_않고_성공한다() {
+        // given: 임계치에 "막" 도달한 시도이지만, 이번 요청의 비밀번호는 실제로는 맞는 경우.
+        User user = localUser();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(5L);
+        when(passwordEncoder.matches("correct", "encodedPassword")).thenReturn(true);
+
+        // when
+        userService.deleteUser(USER_ID, new DeleteUserRequest("correct"));
+
+        // then
+        verify(userRepository).delete(user);
+        // 비밀번호가 맞았으므로 잠금/강제 로그아웃이 발생하면 안 된다
+        // (admitWithdrawalAttempt 단계에서는 임계치 도달만으로 거부하지 않아야 한다는 핵심 검증).
+        verify(authService, never()).logout(USER_ID);
+        verify(redisTemplate).delete(List.of(ATTEMPT_KEY, LOCK_KEY));
     }
 
     @Test
@@ -182,7 +199,7 @@ class UserServiceTest {
         userService.deleteUser(USER_ID, new DeleteUserRequest("correct"));
 
         // then
-        verify(redisTemplate).delete(ATTEMPT_KEY);
+        verify(redisTemplate).delete(List.of(ATTEMPT_KEY, LOCK_KEY));
         verify(userRepository).delete(user);
         // 보안 핵심: 비밀번호가 맞든 틀리든, 잠금 판정 스크립트는 비교 전에 항상 한 번 호출돼야 한다
         // (관문을 먼저 통과시키는 방식으로 레이스 컨디션을 막는 설계이기 때문).

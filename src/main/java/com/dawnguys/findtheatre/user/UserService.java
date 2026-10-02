@@ -44,6 +44,10 @@ public class UserService {
     // 직렬화하므로, 동시에 몇 개가 들어와도 한 윈도우당 정확히 N개까지만 이 관문을
     // 통과해 비밀번호 비교 단계에 도달할 수 있다.
     //
+    // 주의: 임계치에 도달했다고 해서 이 스크립트/메서드 단계에서 바로 거부하지는 않는다.
+    // 원자적 INCR 덕분에 동시 요청 중 정확히 임계치 값을 받는 요청은 단 하나뿐이므로,
+    // "그 요청의 비밀번호가 실제로 맞을 가능성"을 끝까지 확인해줘야 한다 (아래 deleteUser 참고).
+    //
     // KEYS[1]=lockKey, KEYS[2]=attemptKey
     // ARGV[1]=시도 카운터 TTL(초), ARGV[2]=최대 시도 횟수, ARGV[3]=잠금 TTL(초)
     // 반환값: 이미 잠겨 있으면 -1, 아니면 이번 시도를 포함한 누적 시도 횟수
@@ -170,15 +174,27 @@ public class UserService {
         // 이미 JWT 인증을 통과한 상태이므로, 비밀번호가 있는 계정만 추가로 비밀번호 확인 및
         // 실패 횟수 제한을 적용한다.
         if (user.getPassword() != null) {
-            // 보안: 잠금 판정 + 시도횟수 증가를 비밀번호 비교보다 먼저, 원자적으로 수행한다.
-            // 이미 잠겨 있거나 이번 시도로 임계치를 넘으면 여기서 바로 예외가 던져지고,
-            // 비밀번호 비교 자체가 실행되지 않는다.
+            // 보안: 잠금 여부 확인 + 시도횟수 증가를 비밀번호 비교보다 먼저, 원자적으로 수행한다.
+            // 이미 잠겨 있다면 여기서 바로 예외가 던져지고 비밀번호 비교 자체가 실행되지 않는다.
+            // (단, 이번 시도로 "방금" 임계치에 막 도달한 경우에는 여기서 거부하지 않는다 -
+            // 이 요청의 비밀번호가 맞을 수도 있으므로, 최종 판단은 비밀번호 비교 이후로 미룬다.)
             long attempts = admitWithdrawalAttempt(id);
 
             boolean passwordCorrect = request.password() != null
                     && passwordEncoder.matches(request.password(), user.getPassword());
 
             if (!passwordCorrect) {
+                // 이번 시도가 임계치에 도달한 시도였고, 게다가 비밀번호까지 틀렸다면
+                // 그제서야 잠그고 강제 로그아웃한다. (lock 자체는 스크립트가 이미 걸어둔 상태)
+                if (attempts >= MAX_WITHDRAW_ATTEMPTS) {
+                    log.warn("회원 탈퇴 비밀번호 확인 {}회 연속 실패로 계정 잠금: userId={}", MAX_WITHDRAW_ATTEMPTS, id);
+                    // 탈취된 토큰으로 무차별 대입을 시도했을 가능성을 대비해, 잠금과 동시에
+                    // 현재 발급된 토큰도 전부 무효화해 재로그인을 강제한다.
+                    authService.logout(id);
+                    throw new BusinessException(ErrorCode.WITHDRAWAL_LOCKED,
+                            Map.of("retryAfterSeconds", WITHDRAW_LOCK_MINUTES * 60));
+                }
+
                 long attemptsLeft = Math.max(MAX_WITHDRAW_ATTEMPTS - attempts, 0);
                 throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD, Map.of(
                         "attemptCount", attempts,
@@ -186,6 +202,8 @@ public class UserService {
                         "attemptsLeft", attemptsLeft));
             }
 
+            // 비밀번호가 맞았다면, 설령 이번 시도가 임계치를 막 넘겨 스크립트가 선제적으로
+            // lock을 걸어뒀더라도 정당한 본인 확인이 끝난 것이므로 attempt/lock을 모두 지운다.
             clearWithdrawFailures(id);
         }
 
@@ -199,9 +217,10 @@ public class UserService {
         });
     }
 
-    // 잠금 확인 + 시도횟수 증가 + 임계치 판정을 원자적으로 수행한다.
-    // 이미 잠겨 있거나, 이번 시도로 임계치에 도달하면 예외를 던진다.
-    // 통과하면 이번 시도를 포함한 누적 시도 횟수를 반환한다.
+    // 잠금 여부 확인 + 시도횟수 증가를 원자적으로 수행한다.
+    // 이미 잠겨 있으면 예외를 던진다. 아니라면 이번 시도를 포함한 누적 시도 횟수를 반환하며,
+    // 이 값이 임계치 이상이어도 여기서는 거부하지 않는다 - 그 판단은 호출부(deleteUser)에서
+    // 비밀번호 비교 결과까지 본 뒤에 내린다.
     private long admitWithdrawalAttempt(Long userId) {
         String attemptKey = attemptKey(userId);
         String lockKey = lockKey(userId);
@@ -233,22 +252,14 @@ public class UserService {
                             : remainingSeconds));
         }
 
-        if (attempts >= MAX_WITHDRAW_ATTEMPTS) {
-            log.warn("회원 탈퇴 비밀번호 확인 {}회 연속 실패로 계정 잠금: userId={}", MAX_WITHDRAW_ATTEMPTS, userId);
-            // 탈취된 토큰으로 무차별 대입을 시도했을 가능성을 대비해, 잠금과 동시에
-            // 현재 발급된 토큰도 전부 무효화해 재로그인을 강제한다.
-            authService.logout(userId);
-
-            throw new BusinessException(ErrorCode.WITHDRAWAL_LOCKED,
-                    Map.of("retryAfterSeconds", WITHDRAW_LOCK_MINUTES * 60));
-        }
-
         return attempts;
     }
 
+    // 성공 시 attempt 카운터뿐 아니라 lock도 함께 지운다.
+    // (이 시도 자체가 임계치를 넘겨 스크립트가 선제적으로 lock을 걸었을 수 있기 때문)
     private void clearWithdrawFailures(Long userId) {
         try {
-            redisTemplate.delete(attemptKey(userId));
+            redisTemplate.delete(List.of(attemptKey(userId), lockKey(userId)));
         } catch (DataAccessException e) {
             // 카운터 정리 실패는 치명적이지 않다(다음 로그인 때 TTL로 자연 만료됨) -
             // 탈퇴 자체(이미 비밀번호 확인까지 끝난 상태)를 막을 이유가 없으므로 넘어간다.
