@@ -38,6 +38,14 @@ services:
       TRUSTED_PROXY_CIDR: 172.30.0.10/32
     # 앱 포트는 호스트에 공개하지 않는다. Caddy만 컨테이너 네트워크로 접근한다.
     mem_limit: 1g
+    # 컨테이너 상태 표시(docker ps의 healthy·unhealthy). 앱 안에서 상태 확인 경로를 부른다. 표시만 하고 재시작하지는 않는다.
+    # 상태 확인 경로가 없는 이전 버전으로 되돌리면 unhealthy로 보인다(서비스에는 영향 없음).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,8 +57,12 @@ services:
     container_name: findtheatre-caddy
     restart: unless-stopped
     logging: *default-logging
-    environment:
+    environment: &caddy-environment
       APP_DOMAIN: ${APP_DOMAIN:?환경 파일에 APP_DOMAIN이 필요합니다}
+      # 외부 상태 확인(/actuator/health)의 감시 전용 계정. 해시는 bcrypt라 '$'가 있어 환경 파일에서 작은따옴표로 감싼다.
+      # 값이 없으면 상태 확인이 아무나 볼 수 있게 열리지 않도록 Compose 실행 자체를 멈춘다.
+      HEALTH_AUTH_USER: ${HEALTH_AUTH_USER:?환경 파일에 HEALTH_AUTH_USER가 필요합니다(가이드의 '감시 계정')}
+      HEALTH_AUTH_HASH: ${HEALTH_AUTH_HASH:?환경 파일에 HEALTH_AUTH_HASH가 필요합니다(가이드의 '감시 계정')}
     ports:
       - "80:80"
       - "443:443"
@@ -64,6 +76,17 @@ services:
         ipv4_address: 172.30.0.10
     depends_on:
       - app
+
+  # Caddy 설정 검사 전용(deploy/apply-caddy.sh가 실행). 실행 중인 Caddy와 같은 이미지·설정 파일·환경값으로 검사만 하고 끝난다.
+  # 평소 up에는 뜨지 않는다(profiles). 고정 IP를 쓰는 caddy를 compose run으로 띄우면 주소가 겹쳐 따로 둔다.
+  caddy-check:
+    image: caddy:2.11.4
+    profiles: ["check"]
+    network_mode: none
+    environment: *caddy-environment
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    command: ["caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
 
 networks:
   default:

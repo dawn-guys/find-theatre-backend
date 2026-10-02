@@ -3,8 +3,9 @@
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG_DIR="${FINDTHEATRE_LOG_DIR:-/var/log/findtheatre}"
-# 배포 성공 판정에 쓰는 경로. 앱 컨테이너 안에서 이 경로가 200이면 앱이 요청을 받을 수 있다고 본다.
-HEALTH_PATH="/v3/api-docs"
+# 배포 성공 판정에 쓰는 앱의 상태 확인 경로(Actuator). DB·Valkey 연결까지 확인해 UP이면 200, DOWN이면 503이다.
+# 앱 컨테이너 안에서 직접 부르므로 Caddy의 감시 계정 인증을 거치지 않는다(앱 포트는 외부에 열려 있지 않다).
+HEALTH_PATH="/actuator/health"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 
 die() {
@@ -32,23 +33,32 @@ repo_git() {
 	fi
 }
 
-# 앱이 HEALTH_PATH에 200으로 응답할 때까지 기다린다. HEALTH_TIMEOUT초 안에 응답하지 않으면 실패.
-# 컨테이너가 재시작 중이거나 아직 뜨는 중이면 exec나 curl이 실패하므로 계속 기다린다.
-wait_for_app() {
-	local deadline=$((SECONDS + HEALTH_TIMEOUT))
+# 앱 컨테이너 안에서 경로의 HTTP 응답 코드를 출력한다. 컨테이너가 없거나 응답이 없으면 000.
+app_http_code() {
+	local code
+	code="$(compose exec -T app curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://localhost:8080$1" 2>/dev/null)" || true
+	echo "${code:-000}"
+}
+
+# 앱의 상태 확인이 200(UP)이 될 때까지 기다린다. HEALTH_TIMEOUT초 안에 안 되면 실패.
+# 시작 중(000)이거나 DOWN(503)이면 계속 기다린다. 배포한 새 버전과 비밀번호 교체·DB 복원의 판정에 쓴다.
+app_ready() {
+	local deadline=$((SECONDS + HEALTH_TIMEOUT)) code=000
 	while ((SECONDS < deadline)); do
-		if compose exec -T app curl -fsS -o /dev/null --max-time 5 "http://localhost:8080$HEALTH_PATH" 2>/dev/null; then
+		code="$(app_http_code "$HEALTH_PATH")"
+		if [[ "$code" == 200 ]]; then
+			echo "상태 확인 응답: 200(UP)"
 			return 0
 		fi
 		sleep 3
 	done
+	echo "상태 확인 응답: $code (200이 되지 않음. 503이면 DB·Valkey 등이 DOWN)"
 	return 1
 }
 
-# HEALTH_PATH는 DB·Valkey 없이도 200을 돌려준다. 앱은 시작할 때 DB 스키마를 검사하지만 Valkey에는
-# 요청이 올 때 처음 접속하므로, 없는 계정으로 로그인해 DB 조회와 Valkey 기록을 모두 거치게 한다.
-# 4xx면 연결 정상, 5xx면 연결 실패다. 같은 계정으로 여러 번 실패하면 로그인 잠금(429)이 걸려 DB 조회를
-# 건너뛰므로, 확인할 때마다 다른 이메일을 쓴다(실패 기록은 Valkey에서 만료된다).
+# 상태 확인 경로가 생기기 전 버전용 연결 확인. API 문서는 DB·Valkey 없이도 200이라, 없는 계정으로 로그인해
+# DB 조회와 Valkey 기록을 모두 거치게 한다. 4xx면 연결 정상, 5xx면 연결 실패다. 같은 계정으로 여러 번 실패하면
+# 로그인 잠금(429)이 걸려 DB 조회를 건너뛰므로, 확인할 때마다 다른 이메일을 쓴다(실패 기록은 Valkey에서 만료된다).
 check_connections() {
 	local code email
 	email="connection-check-$(date +%s)-$RANDOM@example.com"
@@ -60,9 +70,30 @@ check_connections() {
 	[[ "$code" == 4* ]]
 }
 
-# 앱이 응답하고 DB·Valkey에도 연결되는지. 배포와 비밀번호 교체의 성공 판정에 쓴다.
-app_ready() {
-	wait_for_app && check_connections
+# 배포 실패 후 되돌린 이전 버전의 판정. 이전 버전이 상태 확인 경로가 생기기 전 것이면(응답 401·404) 예전 방식
+# (API 문서 200 + 연결 확인)으로 본다. 상태 확인 경로가 있는 버전이면 app_ready와 같다(DOWN이면 실패).
+# 새 버전 판정에는 쓰지 않는다. 새 버전의 상태 확인이 DOWN인데 API 문서로 통과시키면 안 되기 때문이다.
+previous_app_ready() {
+	local deadline=$((SECONDS + HEALTH_TIMEOUT)) code=000
+	while ((SECONDS < deadline)); do
+		code="$(app_http_code "$HEALTH_PATH")"
+		case "$code" in
+		200)
+			echo "상태 확인 응답: 200(UP)"
+			return 0
+			;;
+		401 | 404)
+			if [[ "$(app_http_code /v3/api-docs)" == 200 ]]; then
+				echo "이전 버전에 상태 확인 경로가 없어(응답 $code) API 문서와 연결 확인으로 판정합니다."
+				check_connections
+				return
+			fi
+			;;
+		esac
+		sleep 3
+	done
+	echo "상태 확인 응답: $code"
+	return 1
 }
 
 # 표준 입력의 SQL을 컨테이너 안 psql로 실행한다. 첫 인자는 DB 이름(빈 값이면 앱 DB), 나머지는 psql 옵션.

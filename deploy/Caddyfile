@@ -3,5 +3,23 @@
 # Caddy는 X-Forwarded-For(실제 접속 IP)·X-Forwarded-Proto(https)를 붙여 넘기고, 앱은 TRUSTED_PROXY_CIDR로 Caddy만 신뢰한다.
 
 {$APP_DOMAIN} {
-	reverse_proxy app:8080
+	# 서버 상태 확인은 외부 감시 서비스만 본다. 감시 전용 계정(환경 파일의 HEALTH_AUTH_USER, bcrypt 해시 HEALTH_AUTH_HASH)으로
+	# Basic 인증을 거쳐야 앱에 넘긴다. 배포 스크립트·컨테이너 검사는 앱 컨테이너 안에서 직접 불러 이 인증을 거치지 않는다.
+	@health path /actuator/health
+	handle @health {
+		basic_auth {
+			{$HEALTH_AUTH_USER} {$HEALTH_AUTH_HASH}
+		}
+		reverse_proxy app:8080
+	}
+
+	# 그 밖의 Actuator 경로(/actuator 자체, health 하위 경로 포함)는 외부에 열지 않는다.
+	@actuator path /actuator /actuator/*
+	handle @actuator {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy app:8080
+	}
 }
