@@ -17,6 +17,7 @@
 | 배포 기록 | `/var/log/findtheatre/deploy.log` (한 줄에 시각, 결과, 브랜치, 이전 커밋 → 새 커밋) |
 | 백업 | `/var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS.dump`, 매일 03:30, 7개 보관. 기록은 `/var/log/findtheatre/backup.log` |
 | 예약 작업 | `/etc/cron.d/findtheatre` (백업). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
+| 지표·신호 | 지표 수집 프로그램 `findtheatre-alloy`가 60초마다 Grafana Cloud로 보낸다("12."). 백업·동기화 결과는 Healthchecks.io로 신호를 보낸다("13.") |
 | 상태 확인 | `https://<도메인>/actuator/health` (외부에서는 감시 계정 필요, "11. 감시 계정과 Caddy 설정"). 앱 안에서는 인증 없이 `http://localhost:8080/actuator/health` |
 
 **환경별 차이**
@@ -410,9 +411,10 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
    sudo deploy/compose.sh up -d --build
    ```
 
-7. 백업 예약을 등록한다.
+7. 지표 수집 프로그램을 띄우고("12."), 예약 작업(백업, 동기화 확인)을 등록한다.
 
    ```bash
+   sudo deploy/compose.sh up -d alloy
    sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre
    ```
 
@@ -495,4 +497,38 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
    ```
 
 **상태 확인이 DOWN을 알리기까지 걸리는 시간**: DB가 멈추면 약 30초, Valkey가 멈추면 약 60초 뒤에 503 `DOWN`이 나온다(연결 대기 한도). 감시 서비스는 시간 초과도 실패로 보므로 알림은 온다. 더 빨리 알리려면 앱의 연결 대기 한도를 줄여야 하는데, 평소 요청에도 영향을 주므로 따로 정한다.
+
+## 12. 지표 대시보드 (Grafana Cloud)
+
+서버(CPU·메모리·디스크)와 앱(요청 수·응답 시간·5xx, JVM 메모리, DB 연결 풀)의 지표를 그래프로 본다. 서버에서는 수집 프로그램(Grafana Alloy, `findtheatre-alloy`) 하나만 돌고, 저장과 그래프는 Grafana Cloud 무료 요금제가 맡는다(사용자 3명, 지표 1만 시계열, 보관 14일).
+
+- 수집 설정: `deploy/alloy/config.alloy`. 60초마다 모으고, 대시보드에 쓰는 지표만 남겨 보낸다(격리 환경에서 약 110 시계열).
+- 앱 지표 경로 `/actuator/prometheus`는 수집 프로그램이 같은 네트워크에서 앱에 직접 읽는다. 외부에는 404다.
+- 메모리 상한 256MB. 격리 환경에서 평상시 약 41MB, 전송이 2분 끊긴 동안 43MB였고, 끊긴 구간의 지표도 복구 뒤 모두 도착했다.
+- 접속 정보(`GRAFANA_CLOUD_PROM_URL`·`_USER`·`_TOKEN`)는 환경 파일에 둔다. 토큰은 지표 쓰기 권한만 준다. 값이 없으면 Compose가 실행을 멈춘다.
+
+**처음 켜기·설정 바꾸기**: `deploy.sh`는 앱만 바꾸므로 수집 프로그램은 따로 반영한다.
+
+```bash
+sudo deploy/compose.sh up -d alloy
+sudo deploy/compose.sh logs --tail 20 alloy        # 오류가 계속 나오지 않아야 한다
+docker stats --no-stream findtheatre-alloy          # 메모리
+```
+
+Grafana Cloud의 Explore에서 `up{job="findtheatre-app"}`이 1이면 앱 지표가 들어오는 것이다.
+
+## 13. 신호 감시 (Healthchecks.io)
+
+백업과 매일 동기화가 **실패했거나 아예 돌지 않았을 때** 알림을 받는다. 작업이 끝나면 신호를 보내고, 정해진 시간 안에 신호가 오지 않거나 실패 신호가 오면 Healthchecks.io가 알린다.
+
+| 신호 | 보내는 것 | 시각 | 주소(환경 파일) |
+| --- | --- | --- | --- |
+| 백업 | `backup.sh`가 성공하면 성공, 실패하면 실패(종료 코드) | 매일 03:30 | `HEALTHCHECK_BACKUP_URL` |
+| 동기화 | `sync-check.sh`가 그날 06:00 이후 앱 로그의 동기화 종료 줄을 보고 `SUCCESS`면 성공, 일부 실패·중단·예외·종료 줄 없음이면 실패(이유 포함) | 매일 08:30 | `HEALTHCHECK_SYNC_URL` |
+
+- Healthchecks.io 설정: 백업은 주기 1일·유예 1시간, 동기화는 주기 1일·유예 2시간.
+- 동기화 확인은 앱 로그를 보므로, 동기화 뒤 08:30 전에 배포하면 로그가 사라져 실패 알림이 온다(놓치는 쪽이 아니라 더 알리는 쪽). 이때는 배포 전에 뽑아 둔 결과로 판단한다.
+- 신호 주소가 비어 있으면 신호를 보내지 않고 작업은 그대로 돈다. 신호를 보내지 못해도 작업 결과는 바뀌지 않는다.
+- 예약 작업을 바꾼 커밋을 받으면 cron 파일을 다시 설치한다: `sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre`
+- 수동 확인: `sudo deploy/sync-check.sh`, 기록은 `/var/log/findtheatre/sync-check.log`
 

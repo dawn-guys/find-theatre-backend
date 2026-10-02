@@ -4,3 +4,5 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 30 3 * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/backup.sh >>/var/log/findtheatre/backup.log 2>&1
+# 그날 동기화 결과를 신호 감시에 보낸다(dev 06:00 시작, 한도 110분).
+30 8 * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/sync-check.sh >>/var/log/findtheatre/sync-check.log 2>&1
