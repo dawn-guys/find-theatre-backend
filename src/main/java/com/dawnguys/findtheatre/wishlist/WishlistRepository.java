@@ -29,7 +29,8 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 	 * 찜 목록. 종료되지 않은 공연(공연 중 + 공연 예정)이 먼저, 종료된 공연이 나중이고, 그룹 안에서는
 	 * 최근에 찜한 순이다. 같은 시각에 찜한 행이 있어도 페이지 경계가 흔들리지 않게 찜 id를 tie-breaker로 둔다.
 	 *
-	 * <p>종료 판정은 PerformanceStatus.isEnded와 같은 규칙이다(오픈런이거나 종료일이 없으면 종료가 아니다).
+	 * <p>종료 판정은 PerformanceStatus.isEnded, PerformanceRepository.findAllOrderByStatus와 같은 규칙이다
+	 * (종료일이 지났으면 오픈런이어도 종료, 종료일이 없으면 종료가 아니다).
 	 * 한쪽만 바꾸면 정렬 그룹과 응답의 status가 어긋나므로 항상 같이 고친다.
 	 *
 	 * <p>count 쿼리를 내지 않도록 Slice로 받는다(무한 스크롤은 총 개수를 쓰지 않는다).
@@ -41,8 +42,7 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 			join w.performance p
 			where w.user.id = :userId
 			order by case
-					when p.endDate is not null and p.endDate < :today and (p.openRun is null or p.openRun = false)
-					then 1 else 0 end asc,
+					when p.endDate is not null and p.endDate < :today then 1 else 0 end asc,
 				w.createdAt desc,
 				w.id desc
 			""")

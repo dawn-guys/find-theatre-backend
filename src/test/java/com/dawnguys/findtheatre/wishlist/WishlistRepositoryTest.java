@@ -106,18 +106,20 @@ class WishlistRepositoryTest {
 	}
 
 	@Test
-	void 오픈런_공연은_종료일이_지났어도_종료_그룹으로_밀리지_않는다() {
-		// given: KOPIS 데이터의 오픈런 공연에도 종료일이 들어 있고, 그 날짜가 이미 지난 경우가 있다.
-		wish(user, performance("PF-ENDED", TODAY.minusDays(30), TODAY.minusDays(1), false));
-		wish(user, performance("PF-OPENRUN", TODAY.minusDays(100), TODAY.minusDays(10), true));
+	void 오픈런_공연도_종료일이_지났으면_종료_그룹으로_밀린다() {
+		// given: 종료일이 지난 오픈런은 KOPIS 갱신이 안 된 것일 뿐 실제로는 끝난 공연이다(PerformanceStatus.isEnded).
+		// 종료일이 미래인 오픈런은 공연 중으로 남는다.
+		wish(user, performance("PF-ONGOING", TODAY.minusDays(5), TODAY.plusDays(5), false));
+		wish(user, performance("PF-OPENRUN-PAST", TODAY.minusDays(100), TODAY.minusDays(10), true));
+		wish(user, performance("PF-OPENRUN-FUTURE", TODAY.minusDays(100), TODAY.plusDays(100), true));
 
 		// when
 		Slice<WishlistItemProjection> slice = wishlistRepository.findWishlistItems(user.getId(), TODAY,
 				PageRequest.of(0, 10));
 
-		// then
+		// then: 응답 status(ENDED)와 정렬 그룹이 어긋나지 않아야 한다.
 		assertThat(slice.getContent()).extracting(WishlistItemProjection::name)
-				.containsExactly("PF-OPENRUN", "PF-ENDED");
+				.containsExactly("PF-OPENRUN-FUTURE", "PF-ONGOING", "PF-OPENRUN-PAST");
 	}
 
 	@Test
