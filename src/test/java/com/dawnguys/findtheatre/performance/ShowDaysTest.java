@@ -49,6 +49,12 @@ class ShowDaysTest {
     }
 
     @Test
+    void 물결만_있는_덩어리는_건너뛴다() {
+        assertThat(ShowDays.parse("월요일(19:00), ~")).isEqualTo(new ShowDays(List.of(MONDAY), false));
+        assertThat(ShowDays.parse("~")).isNull();
+    }
+
+    @Test
     void 요일도_HOL도_없으면_null이다() {
         assertThat(ShowDays.parse(null)).isNull();
         assertThat(ShowDays.parse(" ")).isNull();

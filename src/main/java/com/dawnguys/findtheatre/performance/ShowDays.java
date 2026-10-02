@@ -46,6 +46,10 @@ public record ShowDays(List<DayOfWeek> days, boolean holidays) {
         boolean holidays = false;
         for (String chunk : TIMES.matcher(showTimeGuidance).replaceAll("").split(",")) {
             String[] ends = RANGE.split(chunk.trim());
+            // "~"만 있는 덩어리는 split이 빈 배열을 돌려준다. 안내 하나가 깨졌다고 캘린더 전체를 실패시키지 않는다.
+            if (ends.length == 0) {
+                continue;
+            }
             String first = ends[0].trim();
             String last = ends[ends.length - 1].trim();
             holidays |= HOLIDAY.equals(first) || HOLIDAY.equals(last);
