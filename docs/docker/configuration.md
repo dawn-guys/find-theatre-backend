@@ -62,6 +62,11 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | --- | --- | --- | --- | --- |
 | `APP_DOMAIN` | 아니오 | 서버 필수 | 없음 | Caddy가 인증서를 받고 요청을 받는 도메인(예: `showmoa-dev.duckdns.org`). 서버 환경 파일에 둔다. 로컬 `.env`에는 필요 없다 |
 | `HEALTH_AUTH_USER` | 아니오 | 서버 필수 | 없음 | 외부에서 상태 확인(`/actuator/health`)을 볼 감시 전용 계정 이름. Caddy가 Basic 인증에 쓴다. 없으면 Compose가 실행을 멈춘다 |
+| `GRAFANA_CLOUD_PROM_URL` | 아니오 | 서버 필수 | 없음 | 지표를 보낼 Grafana Cloud Prometheus 주소(Remote Write, `https://prometheus-...grafana.net/api/prom/push`). 수집 프로그램(Alloy)이 쓴다. 없으면 Compose가 실행을 멈춘다 |
+| `GRAFANA_CLOUD_PROM_USER` | 아니오 | 서버 필수 | 없음 | Grafana Cloud Prometheus 사용자 번호(숫자) |
+| `GRAFANA_CLOUD_PROM_TOKEN` | 예 | 서버 필수 | 없음 | Grafana Cloud 접근 토큰(지표 쓰기 `metrics:write`만 준다) |
+| `HEALTHCHECK_BACKUP_URL` | 예 | 선택 | 없음 | 백업 결과 신호 주소(Healthchecks.io의 ping URL). 비어 있으면 신호를 보내지 않는다. 주소를 아는 사람은 누구나 신호를 보낼 수 있어 비밀로 다룬다 |
+| `HEALTHCHECK_SYNC_URL` | 예 | 선택 | 없음 | 동기화 결과 신호 주소. `deploy/sync-check.sh`가 쓴다 |
 | `HEALTH_AUTH_HASH` | 예 | 서버 필수 | 없음 | 감시 계정 비밀번호의 bcrypt 해시. **이 값만 작은따옴표로 감싼다**(아래 작성 규칙의 예외). 원문 비밀번호는 감시 서비스와 팀 비밀번호 관리 도구에만 두고 서버에는 해시만 둔다. 만드는 법은 가이드의 '감시 계정' |
 
 아래 값은 서버 구성(컨테이너 이름·네트워크)에 따라 정해지므로 `docker-compose.server.yml`에 커밋돼 있고, 환경 파일에 같은 이름이 있어도 이 값이 우선한다. 서버 환경 파일에는 넣지 않는다.

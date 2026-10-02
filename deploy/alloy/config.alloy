@@ -1,0 +1,54 @@
+// 지표 수집 프로그램(Grafana Alloy) 설정. 서버와 앱의 지표를 60초마다 모아 Grafana Cloud로 보낸다.
+// 보내는 양(GCP 외부 전송, Grafana 무료 한도 10,000 시계열)을 줄이려고 아래 목록의 지표만 남긴다.
+// 설계: docs/docker/04-dev-server-plan.md F·G. 접속 정보는 서버 환경 파일의 GRAFANA_CLOUD_PROM_* 값.
+
+// 서버(VM) 지표: CPU, 메모리, 디스크, 부하. 호스트의 /proc·/sys·/ 를 읽기 전용으로 연결해 읽는다.
+prometheus.exporter.unix "host" {
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  rootfs_path    = "/host/root"
+  set_collectors = ["cpu", "meminfo", "filesystem", "loadavg"]
+
+  filesystem {
+    // 실제 디스크만 본다(가상 파일시스템과 컨테이너 내부 마운트 제외).
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+|var/lib/containerd/.+)($|/)"
+    fs_types_exclude     = "^(tmpfs|devtmpfs|overlay|squashfs|nsfs|proc|sysfs|cgroup2?|autofs|fuse.*)$"
+  }
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.keep.receiver]
+}
+
+// 앱 지표: 같은 Compose 네트워크에서 앱에 직접 요청한다(Caddy를 거치지 않으므로 외부에는 열리지 않는다).
+prometheus.scrape "app" {
+  targets         = [{"__address__" = "app:8080", "job" = "findtheatre-app"}]
+  metrics_path    = "/actuator/prometheus"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.keep.receiver]
+}
+
+// 대시보드에 쓰는 지표만 남긴다.
+//   서버: CPU 시간, 메모리 전체·가용, 스왑, 디스크 크기·여유, 1분 부하
+//   앱: 요청 수·시간·최대·p95(http_server_requests_seconds), JVM 메모리, DB 연결 풀(HikariCP), 프로세스·시스템 CPU, 수집 성공 여부(up)
+prometheus.relabel "keep" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "node_cpu_seconds_total|node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|node_filesystem_(size|avail)_bytes|node_load1|http_server_requests_seconds(_count|_sum|_max)?|jvm_memory_(used|max)_bytes|hikaricp_connections(_active|_idle|_pending|_max)?|process_cpu_usage|system_cpu_usage|up"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_PROM_TOKEN")
+    }
+  }
+}

@@ -14,7 +14,15 @@ mkdir -p "$BACKUP_DIR"
 
 file="$BACKUP_DIR/findtheatre-$(date +%Y%m%d-%H%M%S).dump"
 tmp="$file.partial"
-trap 'rm -f "$tmp"' EXIT
+# 끝날 때 신호 감시에 결과를 보낸다. 성공 신호가 정해진 시간 안에 오지 않아도 알림이 간다(cron이 안 돈 경우).
+PING_URL="$(env_value HEALTHCHECK_BACKUP_URL)"
+finish() {
+	local code=$?
+	rm -f "$tmp"
+	if ((code == 0)); then heartbeat "$PING_URL" ok; else heartbeat "$PING_URL" fail "backup.sh 종료 코드 $code"; fi
+	exit "$code"
+}
+trap finish EXIT
 
 echo "$(date '+%Y-%m-%dT%H:%M:%S%z') 백업 시작"
 compose exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$tmp"

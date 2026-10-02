@@ -77,6 +77,30 @@ services:
     depends_on:
       - app
 
+  # 지표 수집 프로그램(Grafana Alloy). 서버·앱 지표를 60초마다 Grafana Cloud로 보낸다(deploy/alloy/config.alloy).
+  # deploy.sh는 앱만 바꾸므로, 이 서비스나 설정이 바뀌면 sudo deploy/compose.sh up -d alloy 로 따로 반영한다.
+  alloy:
+    image: grafana/alloy:v1.20.1
+    container_name: findtheatre-alloy
+    restart: unless-stopped
+    logging: *default-logging
+    # 상한은 시험으로 정한 값이다(평상시·재빌드·부하·전송 장애 중 측정, 04 F·G 기록).
+    mem_limit: 256m
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:?환경 파일에 GRAFANA_CLOUD_PROM_URL이 필요합니다(가이드의 '지표 대시보드')}
+      GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:?환경 파일에 GRAFANA_CLOUD_PROM_USER가 필요합니다}
+      GRAFANA_CLOUD_PROM_TOKEN: ${GRAFANA_CLOUD_PROM_TOKEN:?환경 파일에 GRAFANA_CLOUD_PROM_TOKEN이 필요합니다}
+    volumes:
+      - ./deploy/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # 서버(VM) 지표를 읽는다. 모두 읽기 전용.
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - app
+
   # Caddy 설정 검사 전용(deploy/apply-caddy.sh가 실행). 실행 중인 Caddy와 같은 이미지·설정 파일·환경값으로 검사만 하고 끝난다.
   # 평소 up에는 뜨지 않는다(profiles). 고정 IP를 쓰는 caddy를 compose run으로 띄우면 주소가 겹쳐 따로 둔다.
   caddy-check:
@@ -95,5 +119,6 @@ networks:
         - subnet: 172.30.0.0/24
 
 volumes:
+  alloy_data:
   caddy_data:
   caddy_config:

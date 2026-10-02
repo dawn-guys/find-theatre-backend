@@ -96,6 +96,29 @@ previous_app_ready() {
 	return 1
 }
 
+# 서버 환경 파일에서 키 하나의 값을 읽는다(없으면 빈 값). 작은따옴표로 감싼 값은 따옴표를 벗긴다.
+env_value() {
+	local file="${APP_ENV_FILE:-/etc/findtheatre/app.env}" value
+	value="$(grep "^$1=" "$file" 2>/dev/null | head -1 | cut -d= -f2-)" || true
+	value="${value#\'}"
+	echo "${value%\'}"
+}
+
+# 신호 감시(Healthchecks.io)에 결과를 보낸다. 주소가 비어 있으면 보내지 않는다.
+#   heartbeat <주소> ok          성공 신호
+#   heartbeat <주소> fail <설명>  실패 신호(설명은 감시 서비스의 기록에 남는다)
+# 신호를 보내지 못해도 원래 작업의 결과는 바꾸지 않는다.
+heartbeat() {
+	local url="$1" result="$2" message="${3:-}"
+	[[ -n "$url" ]] || { echo "신호 주소가 없어 신호를 보내지 않습니다."; return 0; }
+	[[ "$result" == fail ]] && url="$url/fail"
+	if curl -fsS -m 10 --retry 3 -o /dev/null --data-raw "$message" "$url"; then
+		echo "신호 보냄: $result"
+	else
+		echo "경고: 신호를 보내지 못했습니다($result)." >&2
+	fi
+}
+
 # 표준 입력의 SQL을 컨테이너 안 psql로 실행한다. 첫 인자는 DB 이름(빈 값이면 앱 DB), 나머지는 psql 옵션.
 psql_in() {
 	local db="$1"
