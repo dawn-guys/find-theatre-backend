@@ -73,6 +73,15 @@ sudo deploy/deploy.sh
 ```
 
 - `apply-caddy.sh`가 실패하면: 설정을 고치거나, 저장소를 이전 커밋으로 되돌리고(`git reset --hard <이전 커밋>`) `sudo deploy/apply-caddy.sh`를 다시 실행해 이전 Caddy 설정으로 돌아간다.
+- **이전 커밋에 `apply-caddy.sh`가 없으면**(상태 확인·감시 계정을 처음 들이는 전환, 서버 `4f6ee64` 이전): 먼저 실행 중인 앱이 상태 확인 경로가 없는 이전 앱인지 확인한다. 아래 첫 명령이 `401`이면 이전 앱이다. 그때만 저장소를 되돌리고 기존 명령으로 이전 Caddy를 다시 만든다.
+
+  ```bash
+  sudo deploy/compose.sh exec -T app curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/actuator/health   # 401이어야 한다
+  git reset --hard <이전 커밋>
+  sudo deploy/compose.sh up -d --no-deps --force-recreate caddy
+  ```
+
+  첫 명령이 `200`이면 새 앱이 떠 있는 것이다. 이때 이전 Caddy 설정으로 돌아가면 상태 확인과 지표가 외부에 공개되므로 되돌리지 않는다. Caddy는 멈춘 채로 두고 새 설정을 고쳐 `apply-caddy.sh`를 다시 실행한다.
 - `deploy.sh`가 `ROLLBACK`이면: 이미지는 이전 것으로 돌아갔지만 저장소와 Caddy는 새 커밋에 있다. 이전 상태로 맞추려면 `git reset --hard <이전 커밋>` → `sudo deploy/apply-caddy.sh`. 새 Caddy 설정이 이전 앱과 함께 동작해도 되는 변경(예: 경로 차단 추가)이면 그대로 두고 원인을 고쳐 다시 배포한다.
 - 걸리는 시간: 코드가 바뀌면 1~2분, 실패해서 되돌리면 최대 약 4분.
 - 끝나면 결과를 확인한다.
