@@ -66,8 +66,10 @@ class PerformanceRepositoryTest {
     }
 
     @Test
-    void 오픈런_공연은_종료일이_지나도_기본_목록에서_제외되지_않는다() {
-        // given
+    void 오픈런_공연도_종료일이_지나면_기본_목록에서_제외된다() {
+        // given: openRun=true여도 endDate가 지났으면 종료로 간주한다
+        // (2026-10-02 정책, PerformanceStatus.isEnded 참고 — openRun+종료일 경과 데이터가
+        // 실제로는 종료된 공연으로 확인되어, openRun 여부와 무관하게 endDate만으로 판단하기로 함)
         LocalDate today = PerformanceStatus.today();
         save("PF-OPENRUN-STALE-END", today.minusDays(100), today.minusDays(1), true);
         save("PF-ENDED", today.minusDays(10), today.minusDays(1), false);
@@ -77,8 +79,7 @@ class PerformanceRepositoryTest {
         List<String> kopisIds = page.getContent().stream().map(Performance::getKopisId).toList();
 
         // then
-        assertThat(kopisIds).contains("PF-OPENRUN-STALE-END");
-        assertThat(kopisIds).doesNotContain("PF-ENDED");
+        assertThat(kopisIds).doesNotContain("PF-OPENRUN-STALE-END", "PF-ENDED");
     }
 
     @Test

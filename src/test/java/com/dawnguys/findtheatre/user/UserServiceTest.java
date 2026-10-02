@@ -3,6 +3,8 @@ package com.dawnguys.findtheatre.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,7 @@ import com.dawnguys.findtheatre.user.dto.DeleteUserRequest;
 import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +30,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -35,6 +40,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 class UserServiceTest {
 
     private static final Long USER_ID = 1L;
+    private static final String ATTEMPT_KEY = "withdraw:{" + USER_ID + "}:attempt";
+    private static final String LOCK_KEY = "withdraw:{" + USER_ID + "}:lock";
+    private static final List<String> SCRIPT_KEYS = List.of(LOCK_KEY, ATTEMPT_KEY);
 
     @Mock
     private UserRepository userRepository;
@@ -47,6 +55,9 @@ class UserServiceTest {
 
     @Mock
     private AuthService authService;
+
+    @Mock
+    private RedisTemplate<String, String> redisTemplate;
 
     @InjectMocks
     private UserService userService;
@@ -73,6 +84,12 @@ class UserServiceTest {
         User user = new User("social@example.com", AuthProvider.GOOGLE, "google-1");
         ReflectionTestUtils.setField(user, "id", USER_ID);
         return user;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubScript(Long returnValue) {
+        when(redisTemplate.execute(any(RedisScript.class), eq(SCRIPT_KEYS), any(), any(), any()))
+                .thenReturn(returnValue);
     }
 
     // ---------- signup ----------
@@ -248,21 +265,21 @@ class UserServiceTest {
     // ---------- deleteUser ----------
 
     @Test
-    void 탈퇴_로컬계정_비밀번호가_맞으면_성공한다() {
-        User user = localUser();
+    void 탈퇴_시_소셜로그인_계정은_비밀번호_확인_없이_바로_삭제된다() {
+        User user = socialUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("correct", "encodedPassword")).thenReturn(true);
 
-        userService.deleteUser(USER_ID, new DeleteUserRequest("correct"));
+        userService.deleteUser(USER_ID, new DeleteUserRequest(null));
 
         verify(userRepository).delete(user);
-        verify(authService).logout(USER_ID);
+        verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any(), any(), any());
     }
 
     @Test
-    void 탈퇴_로컬계정_비밀번호가_틀리면_거부된다() {
+    void 탈퇴_시_비밀번호가_틀리면_예외와_함께_실패_횟수가_증가한다() {
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(2L);
         when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
 
         BusinessException exception = catchThrowableOfType(
@@ -270,18 +287,73 @@ class UserServiceTest {
                 BusinessException.class);
 
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_CURRENT_PASSWORD);
+        assertThat(exception.getExtensions())
+                .containsEntry("attemptCount", 2L)
+                .containsEntry("maxAttempts", 5)
+                .containsEntry("attemptsLeft", 3L);
+        verify(userRepository, never()).delete(any());
+        verify(authService, never()).logout(USER_ID);
+    }
+
+    @Test
+    void 탈퇴_5회_연속_실패하면_잠기고_세션이_로그아웃된다() {
+        User user = localUser();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(5L);
+        when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
+
+        BusinessException exception = catchThrowableOfType(
+                () -> userService.deleteUser(USER_ID, new DeleteUserRequest("wrong")),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.WITHDRAWAL_LOCKED);
+        assertThat(exception.getExtensions()).containsEntry("retryAfterSeconds", 300L);
+        verify(authService).logout(USER_ID);
         verify(userRepository, never()).delete(any());
     }
 
     @Test
-    void 탈퇴_소셜계정은_비밀번호_확인_없이_삭제된다() {
-        User user = socialUser();
+    void 다섯번째_시도에서_비밀번호가_맞으면_잠기지_않고_성공한다() {
+        User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(5L);
+        when(passwordEncoder.matches("correct", "encodedPassword")).thenReturn(true);
 
-        userService.deleteUser(USER_ID, new DeleteUserRequest(null));
+        userService.deleteUser(USER_ID, new DeleteUserRequest("correct"));
 
         verify(userRepository).delete(user);
+        verify(authService, never()).logout(USER_ID);
+        verify(redisTemplate).delete(List.of(ATTEMPT_KEY, LOCK_KEY));
+    }
+
+    @Test
+    void 이미_잠긴_상태면_비밀번호_확인_없이_즉시_거부된다() {
+        User user = localUser();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(-1L);
+        when(redisTemplate.getExpire(LOCK_KEY)).thenReturn(250L);
+
+        BusinessException exception = catchThrowableOfType(
+                () -> userService.deleteUser(USER_ID, new DeleteUserRequest("아무거나")),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.WITHDRAWAL_LOCKED);
+        assertThat(exception.getExtensions()).containsEntry("retryAfterSeconds", 250L);
         verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void 탈퇴_시_비밀번호가_맞으면_성공하고_실패_카운터가_초기화된다() {
+        User user = localUser();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        stubScript(1L);
+        when(passwordEncoder.matches("correct", "encodedPassword")).thenReturn(true);
+
+        userService.deleteUser(USER_ID, new DeleteUserRequest("correct"));
+
+        verify(redisTemplate).delete(List.of(ATTEMPT_KEY, LOCK_KEY));
+        verify(userRepository).delete(user);
+        verify(redisTemplate).execute(any(RedisScript.class), eq(SCRIPT_KEYS), any(), any(), any());
     }
 
     @Test

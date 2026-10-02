@@ -10,33 +10,67 @@ import com.dawnguys.findtheatre.user.dto.DeleteUserRequest;
 import com.dawnguys.findtheatre.user.dto.PasswordResetRequest;
 import com.dawnguys.findtheatre.user.dto.SignupRequest;
 import com.dawnguys.findtheatre.user.dto.UserResponse;
+import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
-
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserService {
+
+    private static final int MAX_WITHDRAW_ATTEMPTS = 5;
+    private static final long WITHDRAW_ATTEMPT_WINDOW_MINUTES = 5;
+    private static final long WITHDRAW_LOCK_MINUTES = 5;
+
+    // 잠금 확인 + 시도 횟수 증가를 비밀번호 비교 전에 원자적으로 처리해 동시요청 레이스 컨디션을 막는다.
+    // KEYS[1]=lockKey, KEYS[2]=attemptKey / ARGV[1]=attempt TTL(초), ARGV[2]=최대 시도,
+    // ARGV[3]=잠금 TTL(초)
+    // 반환값: 이미 잠김=-1, 아니면 누적 시도 횟수
+    private static final String WITHDRAW_ADMIT_SCRIPT = """
+            if redis.call('EXISTS', KEYS[1]) == 1 then
+                return -1
+            end
+            local attempts = redis.call('INCR', KEYS[2])
+            redis.call('EXPIRE', KEYS[2], ARGV[1])
+            if attempts >= tonumber(ARGV[2]) then
+                redis.call('SET', KEYS[1], '1', 'EX', ARGV[3])
+                redis.call('DEL', KEYS[2])
+            end
+            return attempts
+            """;
+    private static final RedisScript<Long> WITHDRAW_ADMIT_REDIS_SCRIPT = RedisScript.of(WITHDRAW_ADMIT_SCRIPT,
+            Long.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationService emailVerificationService;
     private final AuthService authService;
+    private final RedisTemplate<String, String> redisTemplate;
+
+    private static String attemptKey(Long userId) {
+        return "withdraw:{" + userId + "}:attempt";
+    }
+
+    private static String lockKey(Long userId) {
+        return "withdraw:{" + userId + "}:lock";
+    }
 
     @Transactional
     public UserResponse signup(SignupRequest request) {
         String email = EmailNormalizer.normalize(request.email());
 
-        // 보안: 이메일 소유권 증명(인증 코드 확인)을 중복 체크보다 먼저 한다.
-        // 순서를 반대로 하면(중복 체크 먼저) 인증 코드를 받은 적 없는 제3자도
-        // "이 이메일이 이미 가입돼 있는지"를 DUPLICATE_EMAIL vs EMAIL_NOT_VERIFIED
-        // 응답 차이로 알아낼 수 있다(사용자 열거 공격). 소유권을 증명한 사람만
-        // 이 정보를 알 수 있도록 먼저 확인한다.
+        // 사용자 열거 공격 방지: 중복 체크보다 이메일 소유권(인증) 확인을 먼저 한다.
         emailVerificationService.checkVerified(email);
 
         if (userRepository.findByEmail(email).isPresent()) {
@@ -82,6 +116,7 @@ public class UserService {
             @Override
             public void afterCommit() {
                 authService.logout(id);
+                resetWithdrawalLockState(id);
             }
         });
 
@@ -97,8 +132,6 @@ public class UserService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        // 비밀번호 찾기/변경은 일반(LOCAL) 회원가입 계정만 지원한다.
-        // 소셜 로그인 계정은 비밀번호 자체를 갖지 않으며, 소셜 로그인으로만 이용한다.
         if (user.getPassword() == null) {
             throw new BusinessException(ErrorCode.NO_PASSWORD_SET);
         }
@@ -114,6 +147,7 @@ public class UserService {
             @Override
             public void afterCommit() {
                 authService.logout(userId);
+                resetWithdrawalLockState(userId);
             }
         });
     }
@@ -123,14 +157,86 @@ public class UserService {
         User user = findUserById(id);
 
         if (user.getPassword() != null) {
-            if (request.password() == null
-                    || !passwordEncoder.matches(request.password(), user.getPassword())) {
-                throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD);
+            long attempts = admitWithdrawalAttempt(id);
+
+            boolean passwordCorrect = request.password() != null
+                    && passwordEncoder.matches(request.password(), user.getPassword());
+
+            if (!passwordCorrect) {
+                if (attempts >= MAX_WITHDRAW_ATTEMPTS) {
+                    log.warn("회원 탈퇴 비밀번호 확인 {}회 연속 실패로 계정 잠금: userId={}", MAX_WITHDRAW_ATTEMPTS, id);
+                    authService.logout(id);
+                    throw new BusinessException(ErrorCode.WITHDRAWAL_LOCKED,
+                            Map.of("retryAfterSeconds", WITHDRAW_LOCK_MINUTES * 60));
+                }
+
+                long attemptsLeft = Math.max(MAX_WITHDRAW_ATTEMPTS - attempts, 0);
+                throw new BusinessException(ErrorCode.INVALID_CURRENT_PASSWORD, Map.of(
+                        "attemptCount", attempts,
+                        "maxAttempts", MAX_WITHDRAW_ATTEMPTS,
+                        "attemptsLeft", attemptsLeft));
             }
+
+            clearWithdrawFailures(id);
         }
 
         userRepository.delete(user);
-        authService.logout(id);
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                authService.logout(id);
+            }
+        });
+    }
+
+    // 임계치에 도달해도 여기서 거부하지 않는다 - 비밀번호 비교 결과까지 보고 deleteUser()에서 최종 판단한다.
+    private long admitWithdrawalAttempt(Long userId) {
+        String attemptKey = attemptKey(userId);
+        String lockKey = lockKey(userId);
+
+        Long attempts;
+        try {
+            attempts = redisTemplate.execute(WITHDRAW_ADMIT_REDIS_SCRIPT,
+                    List.of(lockKey, attemptKey),
+                    String.valueOf(WITHDRAW_ATTEMPT_WINDOW_MINUTES * 60),
+                    String.valueOf(MAX_WITHDRAW_ATTEMPTS),
+                    String.valueOf(WITHDRAW_LOCK_MINUTES * 60));
+        } catch (DataAccessException e) {
+            log.error("Redis 장애로 탈퇴 시도 허용 여부를 판정하지 못해 건너뜀: userId={}", userId, e);
+            return 0L;
+        }
+
+        if (attempts == null) {
+            return 0L;
+        }
+
+        if (attempts == -1L) {
+            Long remainingSeconds = redisTemplate.getExpire(lockKey);
+            throw new BusinessException(ErrorCode.WITHDRAWAL_LOCKED, Map.of(
+                    "retryAfterSeconds", remainingSeconds == null || remainingSeconds < 0
+                            ? WITHDRAW_LOCK_MINUTES * 60
+                            : remainingSeconds));
+        }
+
+        return attempts;
+    }
+
+    private void clearWithdrawFailures(Long userId) {
+        try {
+            redisTemplate.delete(List.of(attemptKey(userId), lockKey(userId)));
+        } catch (DataAccessException e) {
+            log.warn("Redis 장애로 탈퇴 실패 카운터 정리를 건너뜀: userId={}", userId, e);
+        }
+    }
+
+    private void resetWithdrawalLockState(Long userId) {
+        try {
+            redisTemplate.delete(attemptKey(userId));
+            redisTemplate.delete(lockKey(userId));
+        } catch (DataAccessException e) {
+            log.warn("Redis 장애로 탈퇴 잠금 상태 초기화를 건너뜀: userId={}", userId, e);
+        }
     }
 
     private User findUserById(Long id) {
