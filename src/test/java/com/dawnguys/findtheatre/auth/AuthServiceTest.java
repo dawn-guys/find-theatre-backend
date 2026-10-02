@@ -1,30 +1,44 @@
 package com.dawnguys.findtheatre.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dawnguys.findtheatre.auth.dto.LoginRequest;
+import com.dawnguys.findtheatre.auth.dto.RefreshTokenRequest;
 import com.dawnguys.findtheatre.auth.dto.TokenResponse;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
+import com.dawnguys.findtheatre.user.AuthProvider;
 import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
+import java.time.Duration;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AuthServiceTest {
 
-    private static final String TEST_IP = "127.0.0.1";
+    private static final Long USER_ID = 1L;
+    private static final String EMAIL = "test@example.com";
 
     @Mock
     private JwtTokenProvider jwtTokenProvider;
@@ -44,66 +58,192 @@ class AuthServiceTest {
     @InjectMocks
     private AuthService authService;
 
+    @BeforeEach
+    void setUp() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        ReflectionTestUtils.setField(authService, "refreshTokenExpiration", 3_600_000L);
+    }
+
+    private User localUser() {
+        User user = new User(EMAIL, "encodedPassword");
+        ReflectionTestUtils.setField(user, "id", USER_ID);
+        return user;
+    }
+
+    private User socialUser() {
+        User user = new User(EMAIL, AuthProvider.GOOGLE, "google-1");
+        ReflectionTestUtils.setField(user, "id", USER_ID);
+        return user;
+    }
+
+    // ---------- login ----------
+
     @Test
     void 로그인_성공하면_토큰이_발급된다() {
-        // given
-        User user = new User("test@example.com", "encodedPassword");
-        ReflectionTestUtils.setField(user, "id", 1L);
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(localUser()));
+        when(passwordEncoder.matches("password1", "encodedPassword")).thenReturn(true);
+        when(jwtTokenProvider.createAccessToken(USER_ID)).thenReturn("access");
+        when(jwtTokenProvider.createRefreshToken(USER_ID)).thenReturn("refresh");
 
-        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("1234", "encodedPassword")).thenReturn(true);
-        when(jwtTokenProvider.createAccessToken(1L)).thenReturn("access-token");
-        when(jwtTokenProvider.createRefreshToken(1L)).thenReturn("refresh-token");
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        ReflectionTestUtils.setField(authService, "refreshTokenExpiration", 1209600000L);
+        TokenResponse response = authService.login(new LoginRequest(EMAIL, "password1"), "1.2.3.4");
 
-        // when
-        TokenResponse response = authService.login(new LoginRequest("test@example.com", "1234"), TEST_IP);
-
-        // then
-        assertThat(response.accessToken()).isEqualTo("access-token");
-        assertThat(response.refreshToken()).isEqualTo("refresh-token");
+        assertThat(response.accessToken()).isEqualTo("access");
+        verify(valueOperations).set(eq("refresh:" + USER_ID), eq("refresh"), any(Duration.class));
     }
 
     @Test
-    void 비밀번호가_틀리면_예외가_발생한다() {
-        // given
-        User user = new User("test@example.com", "encodedPassword");
-        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+    void 로그인_존재하지_않는_이메일이면_더미해시로_비교후_실패한다() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.login(new LoginRequest(EMAIL, "whatever"), "1.2.3.4"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
+        // 보안: 계정이 없어도 더미 해시와 비교해 타이밍 차이로 계정 존재 여부가 드러나지 않게 한다.
+        verify(passwordEncoder).matches(eq("whatever"), anyString());
+        verify(userRepository, never()).findByEmail(eq(EMAIL + "x"));
+    }
+
+    @Test
+    void 로그인_소셜전용_계정이면_더미해시로_비교후_실패한다() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(socialUser()));
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.login(new LoginRequest(EMAIL, "whatever"), "1.2.3.4"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
+        verify(passwordEncoder).matches(eq("whatever"), anyString());
+    }
+
+    @Test
+    void 로그인_비밀번호가_틀리면_실패한다() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(localUser()));
         when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
-        // 비밀번호 실패 시 Redis에 실패 횟수를 기록하므로 opsForValue()가 필요하다.
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        // when & then
-        assertThatThrownBy(() -> authService.login(new LoginRequest("test@example.com", "wrong"), TEST_IP))
-                .isInstanceOf(BusinessException.class);
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.login(new LoginRequest(EMAIL, "wrong"), "1.2.3.4"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_CREDENTIALS);
     }
 
     @Test
-    void 존재하지_않는_이메일도_비밀번호_실패와_동일하게_처리된다() {
-        // given
-        // 이메일 자체가 없는 경우와 비밀번호만 틀린 경우가 다르게 처리되면
-        // (예: 실패 횟수를 세지 않는 등) 응답 차이로 가입 여부가 노출될 수 있다.
-        // 이 테스트는 두 경우가 동일한 예외를 던지는지 확인한다.
-        when(userRepository.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+    void 로그인_IP_잠금상태면_비밀번호_확인없이_거부된다() {
+        when(redisTemplate.hasKey(contains("login-lock:ip:"))).thenReturn(true);
 
-        // when & then
-        assertThatThrownBy(() -> authService.login(new LoginRequest("nobody@example.com", "1234"), TEST_IP))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.INVALID_CREDENTIALS);
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.login(new LoginRequest(EMAIL, "whatever"), "1.2.3.4"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.LOGIN_LOCKED);
+        verify(userRepository, never()).findByEmail(anyString());
     }
 
     @Test
-    void 잠긴_계정은_비밀번호가_맞아도_로그인이_거부된다() {
-        // given
-        when(redisTemplate.hasKey("login-lock:ip:test@example.com:" + TEST_IP)).thenReturn(true);
+    void 로그인_연속실패_IP_최대횟수_도달하면_IP가_잠긴다() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(localUser()));
+        when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
+        when(valueOperations.increment(contains("ip:"))).thenReturn(5L);
+        when(valueOperations.increment(contains("email:"))).thenReturn(1L);
 
-        // when & then
-        assertThatThrownBy(() -> authService.login(new LoginRequest("test@example.com", "1234"), TEST_IP))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.LOGIN_LOCKED);
+        catchThrowableOfType(() -> authService.login(new LoginRequest(EMAIL, "wrong"), "1.2.3.4"),
+                BusinessException.class);
+
+        verify(valueOperations).set(contains("login-lock:ip:"), eq("1"), eq(Duration.ofMinutes(5)));
+    }
+
+    // ---------- issueOAuthCode / exchangeOAuthCode ----------
+
+    @Test
+    void OAuth_코드_발급시_code와_verifier가_다르게_발급된다() {
+        AuthService.OAuthCodeIssueResult result = authService.issueOAuthCode(USER_ID);
+
+        assertThat(result.code()).isNotBlank();
+        assertThat(result.verifier()).isNotBlank();
+        assertThat(result.code()).isNotEqualTo(result.verifier());
+        verify(valueOperations).set(contains("oauth-code:"), contains(result.verifier()), eq(Duration.ofSeconds(60)));
+    }
+
+    @Test
+    void OAuth_코드교환_verifier가_일치하면_토큰이_발급된다() {
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+        when(jwtTokenProvider.createAccessToken(USER_ID)).thenReturn("access");
+        when(jwtTokenProvider.createRefreshToken(USER_ID)).thenReturn("refresh");
+
+        TokenResponse response = authService.exchangeOAuthCode("abc", "correct-verifier");
+
+        assertThat(response.accessToken()).isEqualTo("access");
+    }
+
+    @Test
+    void OAuth_코드교환_verifier가_틀리면_거부된다() {
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.exchangeOAuthCode("abc", "wrong-verifier"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    @Test
+    void OAuth_코드교환_verifier가_없으면_거부된다() {
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.exchangeOAuthCode("abc", null),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    @Test
+    void OAuth_코드교환_만료되었거나_이미_사용된_코드면_거부된다() {
+        when(valueOperations.getAndDelete("oauth-code:expired")).thenReturn(null);
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.exchangeOAuthCode("expired", "any-verifier"),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    // ---------- refresh / logout ----------
+
+    @Test
+    void 토큰_재발급_유효한_리프레시토큰이면_성공한다() {
+        when(jwtTokenProvider.validateToken("refresh-token")).thenReturn(true);
+        when(jwtTokenProvider.isAccessToken("refresh-token")).thenReturn(false);
+        when(jwtTokenProvider.getUserId("refresh-token")).thenReturn(USER_ID);
+        when(valueOperations.get("refresh:" + USER_ID)).thenReturn("refresh-token");
+        when(jwtTokenProvider.createAccessToken(USER_ID)).thenReturn("new-access");
+        when(jwtTokenProvider.createRefreshToken(USER_ID)).thenReturn("new-refresh");
+
+        TokenResponse response = authService.refresh(new RefreshTokenRequest("refresh-token"));
+
+        assertThat(response.accessToken()).isEqualTo("new-access");
+    }
+
+    @Test
+    void 토큰_재발급_저장된_토큰과_다르면_거부된다() {
+        when(jwtTokenProvider.validateToken("refresh-token")).thenReturn(true);
+        when(jwtTokenProvider.isAccessToken("refresh-token")).thenReturn(false);
+        when(jwtTokenProvider.getUserId("refresh-token")).thenReturn(USER_ID);
+        when(valueOperations.get("refresh:" + USER_ID)).thenReturn("different-token");
+
+        BusinessException exception = catchThrowableOfType(
+                () -> authService.refresh(new RefreshTokenRequest("refresh-token")),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    @Test
+    void 로그아웃하면_리프레시토큰이_삭제된다() {
+        authService.logout(USER_ID);
+
+        verify(redisTemplate).delete("refresh:" + USER_ID);
     }
 }
