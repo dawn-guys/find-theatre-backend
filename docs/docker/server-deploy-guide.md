@@ -4,7 +4,7 @@
 
 - 서버 명령은 모두 서버에 SSH로 접속해 저장소 경로에서 실행한다(`cd /opt/findtheatre/repo`).
 - 스크립트의 오류 메시지가 "가이드의 '…'"라고 하면 이 문서의 같은 이름 섹션을 본다.
-- 계획과 결정 근거는 `04-dev-server-plan.md`, 환경변수 목록은 `configuration.md`, 스키마 스크립트 규칙은 `../sql/README.md`.
+- 계획과 결정 근거는 `04-dev-server-plan.md`, 환경변수 목록은 `configuration.md`, 스키마 스크립트 규칙은 `../sql/README.md`, 감시 도구와 성능 측정 설명·수치 기준은 `monitoring.md`.
 
 ## 0. 서버 구성 한눈에
 
@@ -12,12 +12,12 @@
 | --- | --- |
 | 저장소 | `/opt/findtheatre/repo` (clone한 사용자 소유, GitHub 읽기 전용 배포 키) |
 | 환경 파일 | `/etc/findtheatre/app.env` (root, 권한 `600`). 비밀값이 있다. 내용을 화면·채팅에 출력하지 않는다 |
-| 컨테이너 | `findtheatre-app`(앱), `findtheatre-postgres`(PostGIS), `findtheatre-redis`(Valkey), `findtheatre-caddy`(HTTPS) |
+| 컨테이너 | `findtheatre-app`(앱), `findtheatre-postgres`(PostGIS), `findtheatre-redis`(Valkey), `findtheatre-caddy`(HTTPS), `findtheatre-alloy`(지표 수집) |
 | 외부 공개 | Caddy의 80·443만. 앱·DB·Valkey 포트는 서버 밖에서 접속할 수 없다 |
 | 배포 기록 | `/var/log/findtheatre/deploy.log` (한 줄에 시각, 결과, 브랜치, 이전 커밋 → 새 커밋) |
 | 백업 | `/var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS.dump`, 매일 03:30, 7개 보관. 기록은 `/var/log/findtheatre/backup.log` |
-| 예약 작업 | `/etc/cron.d/findtheatre` (백업). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
-| 지표·신호 | 지표 수집 프로그램 `findtheatre-alloy`가 60초마다 Grafana Cloud로 보낸다("12."). 백업·동기화 결과는 Healthchecks.io로 신호를 보낸다("13.") |
+| 예약 작업 | `/etc/cron.d/findtheatre` (백업 03:30, 동기화 확인 08:30). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
+| 감시 | 외부 접속 감시 UptimeRobot("14."), 지표 대시보드 Grafana Cloud("12."), 백업·동기화 신호 Healthchecks.io("13."). 모두 무료 요금제 |
 | 상태 확인 | `https://<도메인>/actuator/health` (외부에서는 감시 계정 필요, "11. 감시 계정과 Caddy 설정"). 앱 안에서는 인증 없이 `http://localhost:8080/actuator/health` |
 
 **환경별 차이**
@@ -456,30 +456,25 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
 
 ## 11. 감시 계정과 Caddy 설정
 
-외부 감시 서비스가 `https://<도메인>/actuator/health`를 볼 때 쓰는 계정이다. Caddy가 Basic 인증으로 확인하고, 계정이 없거나 틀리면 401이다. 그 밖의 `/actuator` 경로(지표 `/actuator/prometheus` 포함)는 외부에 404다. 배포 스크립트와 컨테이너 검사, 서버 안의 지표 수집 프로그램은 앱에 직접 요청하므로 이 인증을 거치지 않는다.
+외부 감시 서비스가 `https://<도메인>/actuator/health`를 볼 때 쓰는 계정이다. Caddy가 Basic 인증으로 확인하고, 계정이 없거나 틀리면 401이다. 그 밖의 `/actuator` 경로(지표 `/actuator/prometheus` 포함)는 외부에 404다. 배포 스크립트와 컨테이너 검사, 서버 안의 지표 수집 프로그램은 앱에 직접 요청하므로 이 인증을 거치지 않는다. 상태 확인은 GET과 HEAD를 받는다(외부 감시의 기본 요청이 HEAD).
 
 **계정 만들기·바꾸기**
 
-1. 비밀번호를 만든다. 원문은 감시 서비스 설정과 팀 비밀번호 관리 도구에만 둔다(채팅·문서에 남기지 않는다).
+1. 비밀번호와 해시를 함께 만들어 환경 파일에 넣는다(한 줄). 비밀번호는 명령줄 인자로 넘기지 않는다. `sudo`는 명령줄 전체를 시스템 로그에 남기므로 `caddy hash-password --plaintext '<비밀번호>'`처럼 쓰지 않는다. 계정을 바꿀 때는 먼저 기존 `HEALTH_AUTH_` 두 줄을 지운다("8.").
 
    ```bash
-   openssl rand -hex 16
+   PW=$(openssl rand -hex 16); HASH=$(printf '%s\n' "$PW" | sudo docker run --rm -i caddy:2.11.4 caddy hash-password); if [[ $HASH == '$2a$'* && ${#HASH} -eq 60 ]]; then printf "HEALTH_AUTH_USER=monitor\nHEALTH_AUTH_HASH='%s'\n" "$HASH" | sudo tee -a /etc/findtheatre/app.env >/dev/null && echo "저장 완료. 감시 계정 비밀번호: $PW"; else echo "해시 생성 실패 - 저장하지 않음"; fi; unset PW HASH
    ```
 
-2. 서버에서 해시를 만든다. 비밀번호는 명령줄 대신 입력으로 넣는다(입력해도 화면에 나오지 않는다).
+2. 출력된 비밀번호는 팀 비밀번호 관리 도구와 감시 서비스 설정("14.")에만 둔다(채팅·문서에 남기지 않는다). 해시는 작은따옴표로 감싸여 들어간다(`$`가 들어 있어서 감싸지 않으면 Compose가 치환한다). 확인은 이름과 길이만 본다(해시는 따옴표 포함 62).
 
    ```bash
-   sudo docker run --rm -it caddy:2.11.4 caddy hash-password
+   sudo awk '/^HEALTH_AUTH_/{i=index($0,"="); print substr($0,1,i-1), length(substr($0,i+1))}' /etc/findtheatre/app.env
    ```
 
-3. 환경 파일에 넣는다. **해시는 작은따옴표로 감싼다**(`$`가 들어 있어서 감싸지 않으면 Compose가 치환한다).
+   손으로 해시를 만들 때 `caddy hash-password`가 묻는 비밀번호 칸에 붙여 넣으면 클립보드의 다른 내용이 섞여 `password length exceeds 72 bytes`가 날 수 있다. 위 한 줄을 쓴다.
 
-   ```
-   HEALTH_AUTH_USER=monitor
-   HEALTH_AUTH_HASH='$2a$14$...'
-   ```
-
-4. 적용한다.
+3. 적용한다.
 
    ```bash
    cd /opt/findtheatre/repo
@@ -490,7 +485,7 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
    - **보호 규칙(401·404)이 하나라도 다르면 Caddy를 멈춰 외부 연결을 막는다.** 상태 확인이나 지표가 공개된 채로 두지 않기 위해서다. 설정을 고쳐 다시 실행하거나, 아래 "Caddy 설정이 바뀐 커밋 배포"의 이전 커밋으로 저장소를 되돌린 뒤 다시 실행한다.
    - API 문서만 200이 아니면 앱 쪽 문제일 수 있어 경고만 한다.
 
-5. 감시 계정으로 확인한다. 비밀번호는 명령줄에 쓰지 않고, 입력 요청이 나오면 넣는다(셸 기록과 프로세스 목록에 남지 않게).
+4. 감시 계정으로 확인한다. 비밀번호는 명령줄에 쓰지 않고, 입력 요청이 나오면 넣는다(셸 기록과 프로세스 목록에 남지 않게).
 
    ```bash
    curl -u monitor https://<도메인>/actuator/health    # → {"status":"UP"}
@@ -504,18 +499,38 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
 
 - 수집 설정: `deploy/alloy/config.alloy`. 60초마다 모으고, 대시보드에 쓰는 지표만 남겨 보낸다(격리 환경에서 약 110 시계열).
 - 앱 지표 경로 `/actuator/prometheus`는 수집 프로그램이 같은 네트워크에서 앱에 직접 읽는다. 외부에는 404다.
-- 메모리 상한 256MB. 격리 환경에서 평상시 약 41MB, 전송이 2분 끊긴 동안 43MB였고, 끊긴 구간의 지표도 복구 뒤 모두 도착했다.
-- 접속 정보(`GRAFANA_CLOUD_PROM_URL`·`_USER`·`_TOKEN`)는 환경 파일에 둔다. 토큰은 지표 쓰기 권한만 준다. 값이 없으면 Compose가 실행을 멈춘다.
+- 메모리 상한 256MB. 개발 서버에서 평상시 약 47MB. 격리 환경에서 전송이 2분 끊긴 동안 43MB였고, 끊긴 구간의 지표도 복구 뒤 모두 도착했다.
+- 서버 밖으로 보내는 양은 하루 약 9MB(개발 서버 측정)라 GCP 외부 전송 요금은 한 달 몇 센트 수준이다.
+- 접속 정보(`GRAFANA_CLOUD_PROM_URL`·`_USER`·`_TOKEN`)는 환경 파일에 둔다. 토큰은 Grafana Cloud의 Cloud access policies에서 `metrics:write`만 준 정책으로 만들고, 기한은 180일로 한다(만료되면 지표가 조용히 끊기므로 만료일을 팀에 공유한다). 값이 없으면 Compose가 실행을 멈춘다.
+
+**접속 정보 넣기**: 토큰은 명령줄에 쓰지 않고 입력으로 넣는다. 명령을 실행해 `Grafana 토큰:`이 뜬 **다음에** 토큰을 복사해 붙여 넣는다(먼저 복사해 두면 클립보드에 남은 명령이 들어갈 수 있다). 바꿀 때는 먼저 기존 `GRAFANA_CLOUD_PROM_` 세 줄을 지운다("8.").
+
+```bash
+read -rs -p 'Grafana 토큰: ' T; echo; if [[ $T == glc_* && $T != *[[:space:]]* ]]; then printf 'GRAFANA_CLOUD_PROM_URL=<Remote Write 주소>\nGRAFANA_CLOUD_PROM_USER=<사용자 번호>\nGRAFANA_CLOUD_PROM_TOKEN=%s\n' "$T" | sudo tee -a /etc/findtheatre/app.env >/dev/null && echo "저장 완료 (길이 ${#T})"; else echo "glc_로 시작하는 토큰이 아님 - 저장하지 않음 (길이 ${#T})"; fi; unset T
+```
+
+Remote Write 주소와 사용자 번호는 Grafana Cloud의 Connections → Hosted Prometheus metrics 화면에 나온다(비밀값 아님).
 
 **처음 켜기·설정 바꾸기**: `deploy.sh`는 앱만 바꾸므로 수집 프로그램은 따로 반영한다.
 
 ```bash
 sudo deploy/compose.sh up -d alloy
 sudo deploy/compose.sh logs --tail 20 alloy        # 오류가 계속 나오지 않아야 한다
-docker stats --no-stream findtheatre-alloy          # 메모리
+sudo docker stats --no-stream findtheatre-alloy     # 메모리
 ```
 
-Grafana Cloud의 Explore에서 `up{job="findtheatre-app"}`이 1이면 앱 지표가 들어오는 것이다.
+Grafana Cloud의 Explore에서 `up`을 실행해 `findtheatre-app`(앱)과 `integrations/unix`(서버) 두 줄이 1이면 지표가 들어오는 것이다.
+
+**대시보드**: `deploy/grafana/showmoa-dev-dashboard.json`을 Grafana의 Dashboards → New → Import → Upload dashboard JSON file로 가져온다. 패널 제목 옆 `i`에 패널마다 읽는 법이 있다.
+
+| 줄 | 패널 |
+| --- | --- |
+| 지금 상태 | 앱 상태, 분당 요청 수, 서버 오류(5xx) 비율, 서버 CPU·메모리·디스크 |
+| 요청 | 응답 코드별 분당 요청 수, 응답 시간(평균, 경로별 p95 상위 5개) |
+| 서버 | CPU(서버 전체, 앱), 메모리(사용, 전체, 스왑), 부하 |
+| 앱 내부 | JVM 힙 메모리, DB 연결 풀(사용 중, 쉬는 중, 대기, 최대) |
+
+요청 패널은 상태 확인·지표 요청(`/actuator`)을 뺀다. 대시보드를 고치면 Grafana에서 JSON을 내보내 이 파일을 바꾸고 PR로 남긴다.
 
 ## 13. 신호 감시 (Healthchecks.io)
 
@@ -529,6 +544,39 @@ Grafana Cloud의 Explore에서 `up{job="findtheatre-app"}`이 1이면 앱 지표
 - Healthchecks.io 설정: 백업은 주기 1일·유예 1시간, 동기화는 주기 1일·유예 2시간.
 - 동기화 확인은 앱 로그를 보므로, 동기화 뒤 08:30 전에 배포하면 로그가 사라져 실패 알림이 온다(놓치는 쪽이 아니라 더 알리는 쪽). 이때는 배포 전에 뽑아 둔 결과로 판단한다.
 - 신호 주소가 비어 있으면 신호를 보내지 않고 작업은 그대로 돈다. 신호를 보내지 못해도 작업 결과는 바뀌지 않는다.
+- 신호 주소는 비밀값(주소를 아는 사람은 신호를 보낼 수 있다)이라 명령줄에 쓰지 않고 입력으로 넣는다. `신호 주소:`가 뜬 다음에 붙여 넣는다. 동기화는 `HEALTHCHECK_BACKUP_URL`을 `HEALTHCHECK_SYNC_URL`로 바꿔 실행한다.
+
+  ```bash
+  read -rs -p '신호 주소: ' U; echo; if [[ $U == https://hc-ping.com/* && $U != *[[:space:]]* ]]; then printf 'HEALTHCHECK_BACKUP_URL=%s\n' "$U" | sudo tee -a /etc/findtheatre/app.env >/dev/null && echo "저장 완료 (길이 ${#U})"; else echo "hc-ping.com 주소가 아님 - 저장하지 않음 (길이 ${#U})"; fi; unset U
+  ```
+
+- 새 check는 첫 신호를 받기 전에는 알리지 않는다. 주소를 넣은 뒤 `sudo deploy/backup.sh`를 한 번 돌려 시작시킨다(마지막 줄 `신호 보냄: ok`).
 - 예약 작업을 바꾼 커밋을 받으면 cron 파일을 다시 설치한다: `sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre`
 - 수동 확인: `sudo deploy/sync-check.sh`, 기록은 `/var/log/findtheatre/sync-check.log`
 
+## 14. 외부 접속 감시 (UptimeRobot)
+
+서버 밖에서 5분마다 상태 확인을 불러, 응답이 없거나 정상이 아니면 메일로 알린다. 서버 안에서 서버를 감시하면 서버가 통째로 멈췄을 때 알림도 함께 멈추므로 밖에서 본다.
+
+| 설정 | 값 |
+| --- | --- |
+| 종류·주기 | HTTP(s), 5분(무료) |
+| 주소 | `https://<도메인>/actuator/health` |
+| 인증 | Advanced settings → Auth. type `HTTP Basic`, 사용자 `monitor`, 비밀번호는 팀 비밀번호 관리 도구("11.") |
+| 판정 | 2xx·3xx면 정상. 401·5xx·30초 안에 응답 없음이면 장애. 요청은 HEAD로 보내고 실패하면 GET으로 다시 해 본다 |
+| 알림 | 가입 메일. 팀 공유 메일은 Integrations에서 추가한다 |
+
+- 잡는 것과 못 잡는 것, 알림을 받았을 때 볼 것: `monitoring.md` 2·6장.
+- 감시 계정 비밀번호를 바꾸면("11.") UptimeRobot의 비밀번호도 같이 바꾼다. 안 바꾸면 401로 장애 알림이 온다.
+- 알림 시험: 감시 화면의 Test Notification. 실제 장애·복구 알림은 비밀번호를 일부러 틀리게 저장했다가 되돌려 확인한다(5분 주기라 10분쯤 걸린다).
+
+## 15. 성능 기준선 (k6)
+
+조회 API의 응답 시간과 오류율을 정해진 부하에서 재서 기준선으로 남긴다. 구성, 결과 읽는 법, 수치 기준, 함께 보는 순서는 `monitoring.md` 5장에 있다. 결과는 04 문서에 기록한다(Grafana는 14일만 보관).
+
+- 서버 밖(Docker가 있는 PC)에서 실행한다. 서버 안에서 돌리면 k6가 앱과 자원을 나눠 써 결과가 흐려진다.
+- 실행 전에 팀에 알리고, 동기화(06:00 무렵)·백업(03:30) 시간대를 피한다.
+
+```bash
+docker run --rm -i grafana/k6:1.3.0 run -q - < perf/k6/baseline.js
+```
