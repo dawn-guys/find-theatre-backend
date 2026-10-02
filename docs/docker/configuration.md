@@ -52,6 +52,7 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | `MAIL_PASSWORD` | 예 | 기능 사용 시 | 빈 값 | SMTP 앱 비밀번호 |
 | `NAVER_MAP_CLIENT_ID` | 예 | 기능 사용 시 | 빈 값 | 네이버 지도(NCP Maps) |
 | `NAVER_MAP_CLIENT_SECRET` | 예 | 기능 사용 시 | 빈 값 | |
+| `HOLIDAY_API_KEY` | 예 | 기능 사용 시 | 빈 값 | 공휴일 조회(공공데이터포털 한국천문연구원 특일 정보). 일반 인증키는 Encoding·Decoding 어느 쪽을 넣어도 된다. 없으면 `GET /api/holidays`가 503을 돌려준다 |
 
 비밀이 아닌 설정(JWT 만료 시간, 메일 호스트·포트, 카카오 provider 주소, OAuth scope 등)은 `application.yml`에 커밋돼 있다.
 

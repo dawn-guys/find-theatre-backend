@@ -10,6 +10,7 @@ public enum ErrorCode {
     INVALID_PAGE(HttpStatus.BAD_REQUEST, "page는 0 이상이어야 합니다."),
     INVALID_PAGE_SIZE(HttpStatus.BAD_REQUEST, "size는 1 이상 50 이하여야 합니다."),
     INVALID_MONTH_FORMAT(HttpStatus.BAD_REQUEST, "month는 yyyy-MM 형식이어야 합니다. 예: 2026-09"),
+    INVALID_YEAR(HttpStatus.BAD_REQUEST, "year는 2000 이상 2100 이하여야 합니다."),
 
     // User
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
@@ -32,6 +33,9 @@ public enum ErrorCode {
     INVALID_COORDINATE(HttpStatus.BAD_REQUEST, "잘못된 좌표입니다."),
     EMPTY_KEYWORD(HttpStatus.BAD_REQUEST, "검색어를 입력해주세요."),
     GEOCODING_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "위치 검색에 실패했습니다. 잠시 후 다시 시도해주세요."),
+
+    // Holiday
+    HOLIDAY_FETCH_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "공휴일 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요."),
 
     // Auth
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),

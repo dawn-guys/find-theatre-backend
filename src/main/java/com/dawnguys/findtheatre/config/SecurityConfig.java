@@ -63,7 +63,8 @@ public class SecurityConfig {
 
         // 로그인 여부와 무관하게 누구나 볼 수 있어야하는 공개 조회 API.
         private static final String[] PUBLIC_API_PATHS = {
-                        "/api/theatres/**"
+                        "/api/theatres/**",
+                        "/api/holidays"
         };
 
         // OAuth2 로그인 플로우 자체(리다이렉트, 콜백)는 인증 전 단계라 공개되어야 한다.

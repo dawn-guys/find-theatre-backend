@@ -57,7 +57,7 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 	 */
 	@Query("""
 			select new com.dawnguys.findtheatre.wishlist.dto.WishlistCalendarProjection(
-					p.id, p.name, t.name, p.posterUrl, p.genre, p.startDate, p.endDate, w.createdAt)
+					p.id, p.name, t.name, p.posterUrl, p.genre, p.startDate, p.endDate, p.showTimeGuidance, w.createdAt)
 			from Wishlist w
 			join w.performance p
 			join p.theatre t
