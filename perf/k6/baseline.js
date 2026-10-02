@@ -64,6 +64,8 @@ export default function () {
 	const r = REQUESTS.find((x) => (n -= x.weight) < 0) || REQUESTS[0];
 	const res = http.get(BASE_URL + r.path(), { tags: { name: r.name } });
 	check(res, { '200': (x) => x.status === 200 });
+	// 실패한 요청은 원인을 찾을 수 있게 종류·코드·시각을 남긴다(코드 0은 연결 실패).
+	if (res.status !== 200) console.warn(`실패 ${r.name} ${res.status} ${res.error || ''} ${new Date().toISOString()}`);
 	sleep(1);
 }
 
