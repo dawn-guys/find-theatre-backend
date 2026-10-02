@@ -3,7 +3,7 @@ spring:
     name: find-theatre-backend
 
   # 프로젝트 루트의 .env를 읽는다(로컬용). 서버에서는 파일 없이 OS 환경변수로 주입하며, OS 환경변수가 .env보다 우선한다.
-  # 활성 프로필은 여기서 정하지 않는다: 로컬은 bootRun 설정·IDE 실행 구성, 서버는 systemd ExecStart에서 지정한다.
+  # 활성 프로필은 여기서 정하지 않는다: 로컬은 bootRun 설정·IDE 실행 구성, 서버는 docker-compose.server.yml에서 지정한다.
   # 변수 목록: docs/docker/configuration.md
   config:
     import: optional:file:.env[.properties]
@@ -92,6 +92,10 @@ naver-map:
   client-id: ${NAVER_MAP_CLIENT_ID:}
   client-secret: ${NAVER_MAP_CLIENT_SECRET:}
 
+holiday-api:
+  base-url: https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService
+  service-key: ${HOLIDAY_API_KEY:}
+
 app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
@@ -112,12 +116,41 @@ server:
       protocol-header: X-Forwarded-Proto
       # 리버스 프록시의 실제 IP(대역)만 신뢰한다. 이 값은 환경변수(TRUSTED_PROXY_CIDR)로만
       # 주입하고, 여기서 기본값으로는 절대 매치되지 않는 패턴(^$)을 둔다.
+      # 값에 '/'가 있으면 CIDR(예: 172.30.0.10/32), 없으면 정규식으로 해석된다(Tomcat 11).
+      # 서버는 docker-compose.server.yml이 Caddy의 고정 IP를 넣는다. 빈 문자열은 쓰지 않는다.
       # 즉 배포 환경마다 실제 프록시 IP를 명시적으로 넣지 않는 한, X-Forwarded-For는
       # 무조건 무시되고 실제 접속 IP만 사용된다 (기본값이 안전한 쪽으로 fail-closed).
       # 10.0.0.0/8, 172.16.0.0/12 같은 사내망 전체를 신뢰하면 같은 대역의 다른 서버/컨테이너가
       # 헤더를 조작해 로그인 잠금을 우회할 수 있으므로, 반드시 프록시 자신의 IP(또는
       # 프록시만 속한 아주 좁은 대역)로 좁혀서 TRUSTED_PROXY_CIDR에 넣어야 한다.
       internal-proxies: ${TRUSTED_PROXY_CIDR:^$}
+
+# 서버 상태 확인(외부 감시, 배포 판정, Compose healthcheck)과 지표(Grafana로 보내는 수집 프로그램이 읽음).
+# health는 응답이 UP/DOWN만 보이고, DB·Valkey 연결이 끊기면 DOWN(503)이 된다.
+# 서버에서는 Caddy가 health를 감시 계정으로만 열고 나머지 /actuator 경로는 막는다. 설계: docs/docker/04-dev-server-plan.md 7단계
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+      # /actuator(공개된 경로 목록)도 열지 않는다.
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      # 쿠버네티스용 liveness·readiness 그룹을 쓰지 않는다. 켜 두면 응답에 그룹 목록이 붙는다.
+      probes:
+        enabled: false
+  health:
+    mail:
+      # 켜 두면 health를 볼 때마다 SMTP 서버(Gmail)에 접속한다. 메일 장애로 서버 전체가 DOWN이 되지 않게 끈다.
+      enabled: false
+  metrics:
+    distribution:
+      # 요청별 응답 시간의 95번째 백분위수를 앱이 계산해 내보낸다(대시보드의 p95).
+      percentiles:
+        http.server.requests: 0.95
 
 ---
 # 로컬 개발 전용. 개인별 설정(로그 레벨 등)만 Git에서 제외된 application-local.yml에 둔다.

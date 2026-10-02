@@ -55,6 +55,7 @@ public class SecurityConfig {
                         "/api/auth/login",
                         "/api/auth/refresh",
                         "/api/auth/oauth/exchange",
+                        "/api/auth/oauth/error",
                         "/api/users/signup",
                         "/api/users/password/reset",
                         "/api/email/send",
@@ -63,7 +64,8 @@ public class SecurityConfig {
 
         // 로그인 여부와 무관하게 누구나 볼 수 있어야하는 공개 조회 API.
         private static final String[] PUBLIC_API_PATHS = {
-                        "/api/theatres/**"
+                        "/api/theatres/**",
+                        "/api/holidays"
         };
 
         // OAuth2 로그인 플로우 자체(리다이렉트, 콜백)는 인증 전 단계라 공개되어야 한다.
@@ -110,6 +112,11 @@ public class SecurityConfig {
                                                 .requestMatchers(OAUTH2_PATHS).permitAll()
                                                 // 공연 조회는 비로그인 사용자도 가능해야 한다.
                                                 .requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
+                                                // 서버 상태 확인(외부 감시·배포 판정)과 지표(서버 안의 수집 프로그램). 서버에서는 Caddy가
+                                                // health를 감시 계정으로만 열고 지표는 외부에 열지 않는다. 다른 Actuator 경로는 공개하지 않는다.
+                                                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/prometheus").permitAll()
+                                                // 외부 감시(UptimeRobot)는 기본으로 HEAD 요청을 보낸다. 본문 없이 응답 코드로 판정한다.
+                                                .requestMatchers(HttpMethod.HEAD, "/actuator/health").permitAll()
                                                 .anyRequest().authenticated())
                                 // 401·403은 필터 단계에서 끝나 @RestControllerAdvice를 타지 않는다. 두 핸들러가
                                 // RFC 9457 본문을 직접 쓰므로, 둘 다 등록해야 에러 형식이 통일된다.

@@ -17,6 +17,7 @@ public record WishlistCalendarProjection(
 		String genre,
 		LocalDate startDate,
 		LocalDate endDate,
+		String showTimeGuidance,
 		LocalDateTime createdAt) {
 
 	public OffsetDateTime wishedAt() {
