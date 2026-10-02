@@ -472,7 +472,8 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
 
 **확인 체크리스트**
 
-- [ ] 외부에서 `/actuator/health`는 감시 계정 없이 401, 감시 계정으로 200 `UP`. `/actuator`, 다른 Actuator 경로, health 하위 경로, `/actuator/prometheus`는 404. → 격리 환경 확인(틀린 비밀번호 401 포함). 서버 적용 후 다시 확인.
+- [x] 외부에서 `/actuator/health`는 감시 계정 없이 401, 감시 계정으로 200 `UP`. `/actuator`, 다른 Actuator 경로, health 하위 경로, `/actuator/prometheus`는 404. → 격리 환경 확인(틀린 비밀번호 401 포함). 서버 적용(main `ea39a91`, 10/2 16:42): `apply-caddy.sh` 보호 확인 통과, `deploy.sh` `SUCCESS`, 감시 계정 200 `UP`, 외부 GET·HEAD 무인증 401, 지표·`/actuator/env` 404.
+- 동기화 신호는 시간이 부족해 서버 적용을 다음으로 넘긴다(10/2). 코드와 cron은 들어가지만 `HEALTHCHECK_SYNC_URL`을 비워 두면 신호를 보내지 않고 기록만 남긴다.
 - [x] DB·Valkey를 멈추면 health가 503 `DOWN`, 다시 켜면 `UP`(격리 환경). → DB는 약 30초, Valkey는 약 60초 뒤 `DOWN`(연결 대기 한도). 더 빠르게 하려면 앱 전체의 연결 대기 한도를 바꿔야 해 후속으로 남긴다.
 - [x] 외부 감시의 기본 요청인 HEAD도 같은 판정이 된다(격리 환경, Caddy 경유). → 무인증·틀린 비밀번호 401, 감시 계정 200, DB·Valkey 중지 중 503·복구 후 200, `/actuator/prometheus` HEAD는 인증 여부와 관계없이 404. HEAD는 본문이 없어 응답 코드로만 판정한다. UptimeRobot 기본 응답 대기(30초)보다 DOWN 응답이 늦으면 시간 초과로 다운 처리된다.
 - [x] 새 앱이 DOWN이면 배포가 `ROLLBACK`되고, 상태 확인 경로가 없는 이전 버전으로도 복구 판정이 된다(격리 환경). → Valkey 포트를 일부러 틀린 새 버전이 503으로 실패, 이전 버전(상태 확인 응답 401)은 예전 방식으로 통과해 `ROLLBACK`. 감시 값이 없으면 `deploy.sh`가 `FAIL_BUILD`로 아무것도 바꾸지 않음. 해시가 잘못되면 `apply-caddy.sh`가 검사에서 멈추고 실행 중인 Caddy는 그대로. 해시가 Caddy 컨테이너까지 원본 그대로 전달됨.
