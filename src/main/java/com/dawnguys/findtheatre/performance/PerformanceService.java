@@ -32,7 +32,7 @@ public class PerformanceService {
 
         @Transactional(readOnly = true)
         public Page<PerformanceListResponse> getPerformances(Pageable pageable) {
-                return performanceRepository.findAllOrderByStatus(PerformanceStatus.today(), pageable)
+                return performanceRepository.findAllExcludingEnded(PerformanceStatus.today(), pageable)
                                 .map(PerformanceListResponse::from);
         }
 
