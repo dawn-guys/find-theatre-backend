@@ -13,6 +13,7 @@ redis) key=REDIS_PASSWORD ;;
 esac
 
 require_root
+require_no_pending_restore
 ENV_FILE="${APP_ENV_FILE:-/etc/findtheatre/app.env}"
 grep -q "^$key=" "$ENV_FILE" || die "환경 파일에 $key 줄이 없습니다: $ENV_FILE"
 

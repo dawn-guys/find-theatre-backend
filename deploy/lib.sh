@@ -64,3 +64,20 @@ check_connections() {
 app_ready() {
 	wait_for_app && check_connections
 }
+
+# 표준 입력의 SQL을 컨테이너 안 psql로 실행한다. 첫 인자는 DB 이름(빈 값이면 앱 DB), 나머지는 psql 옵션.
+psql_in() {
+	local db="$1"
+	shift
+	compose exec -T postgres sh -c \
+		'db="${1:-$POSTGRES_DB}"; shift; exec psql -v ON_ERROR_STOP=1 -X -q -U "$POSTGRES_USER" -d "$db" "$@"' \
+		sh "$db" "$@"
+}
+
+# 서비스 DB 복원(restore-db.sh)이 중간에 멈춘 상태면 다른 작업을 하지 않는다.
+# 이 상태에서 앱이나 Caddy를 다시 띄우면 검증하지 않은 DB로 외부 요청을 받는다.
+RESTORE_STATE_FILE="${FINDTHEATRE_STATE_DIR:-/var/lib/findtheatre}/restore.state"
+require_no_pending_restore() {
+	[[ ! -e "$RESTORE_STATE_FILE" ]] ||
+		die "끝나지 않은 DB 복원이 있습니다($RESTORE_STATE_FILE). 가이드의 '복원이 중간에 멈췄을 때'를 먼저 처리하세요."
+}

@@ -10,6 +10,7 @@ IMAGE=findtheatre-app
 APP_CONTAINER=findtheatre-app
 
 require_root
+require_no_pending_restore
 mkdir -p "$LOG_DIR"
 DEPLOY_LOG="$LOG_DIR/deploy.log"
 

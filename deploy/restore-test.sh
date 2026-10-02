@@ -11,15 +11,6 @@ TEST_DB=findtheatre_restore_test
 require_root
 [[ -f "$file" ]] || die "파일이 없습니다: $file"
 
-# 표준 입력의 SQL을 컨테이너 안 psql로 실행한다. 첫 인자는 DB 이름(빈 값이면 앱 DB), 나머지는 psql 옵션.
-psql_in() {
-	local db="$1"
-	shift
-	compose exec -T postgres sh -c \
-		'db="${1:-$POSTGRES_DB}"; shift; exec psql -v ON_ERROR_STOP=1 -X -q -U "$POSTGRES_USER" -d "$db" "$@"' \
-		sh "$db" "$@"
-}
-
 drop_test_db() {
 	printf 'SET client_min_messages = warning;\nDROP DATABASE IF EXISTS %s;\n' "$TEST_DB" | psql_in postgres
 }
