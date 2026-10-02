@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.config;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -50,6 +51,19 @@ class ActuatorHealthTest {
 				.andExpect(jsonPath("$.components").doesNotExist())
 				.andExpect(jsonPath("$.details").doesNotExist())
 				.andExpect(jsonPath("$.groups").doesNotExist());
+	}
+
+	@Test
+	void 상태_확인은_HEAD_요청도_비로그인으로_허용한다() throws Exception {
+		// 외부 감시(UptimeRobot)의 기본 요청 방식. 본문 없이 응답 코드로 정상·장애를 판정한다.
+		mockMvc.perform(head("/actuator/health"))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void 지표는_HEAD_요청을_비로그인으로_허용하지_않는다() throws Exception {
+		mockMvc.perform(head("/actuator/prometheus"))
+				.andExpect(status().isUnauthorized());
 	}
 
 	@Test
