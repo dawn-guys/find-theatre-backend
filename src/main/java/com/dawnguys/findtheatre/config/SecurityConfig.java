@@ -55,6 +55,7 @@ public class SecurityConfig {
                         "/api/auth/login",
                         "/api/auth/refresh",
                         "/api/auth/oauth/exchange",
+                        "/api/auth/oauth/error",
                         "/api/users/signup",
                         "/api/users/password/reset",
                         "/api/email/send",
