@@ -15,6 +15,7 @@ import com.dawnguys.findtheatre.auth.email.EmailVerificationService;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.user.dto.DeleteUserRequest;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,8 @@ class UserServiceTest {
     private static final Long USER_ID = 1L;
     private static final String ATTEMPT_KEY = "withdraw:{" + USER_ID + "}:attempt";
     private static final String LOCK_KEY = "withdraw:{" + USER_ID + "}:lock";
+    // 보안: 잠금 확인이 스크립트 안에서 함께 처리되므로, KEYS는 [lockKey, attemptKey] 순서다.
+    private static final List<String> SCRIPT_KEYS = List.of(LOCK_KEY, ATTEMPT_KEY);
 
     @Mock
     private UserRepository userRepository;
@@ -83,6 +86,12 @@ class UserServiceTest {
         return user;
     }
 
+    @SuppressWarnings("unchecked")
+    private void stubScript(Long returnValue) {
+        when(redisTemplate.execute(any(RedisScript.class), eq(SCRIPT_KEYS), any(), any(), any()))
+                .thenReturn(returnValue);
+    }
+
     @Test
     void 탈퇴_시_소셜로그인_계정은_비밀번호_확인_없이_바로_삭제된다() {
         // given
@@ -95,7 +104,6 @@ class UserServiceTest {
         // then
         verify(userRepository).delete(user);
         // 소셜 계정은 잠금 로직 자체를 타지 않으므로 Redis 체크가 전혀 호출되지 않는다.
-        verify(redisTemplate, never()).hasKey(any());
         verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any(), any(), any());
     }
 
@@ -104,10 +112,8 @@ class UserServiceTest {
         // given
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(redisTemplate.hasKey(LOCK_KEY)).thenReturn(false);
+        stubScript(2L);
         when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
-        when(redisTemplate.<Long>execute(any(RedisScript.class), eq(java.util.List.of(ATTEMPT_KEY, LOCK_KEY)),
-                any(), any(), any())).thenReturn(2L);
 
         // when & then
         BusinessException exception = catchThrowableOfType(
@@ -128,10 +134,7 @@ class UserServiceTest {
         // given
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(redisTemplate.hasKey(LOCK_KEY)).thenReturn(false);
-        when(passwordEncoder.matches("wrong", "encodedPassword")).thenReturn(false);
-        when(redisTemplate.<Long>execute(any(RedisScript.class), eq(java.util.List.of(ATTEMPT_KEY, LOCK_KEY)),
-                any(), any(), any())).thenReturn(5L);
+        stubScript(5L);
 
         // when & then
         BusinessException exception = catchThrowableOfType(
@@ -143,6 +146,9 @@ class UserServiceTest {
         // 탈취된 토큰으로 무차별 대입을 시도했을 가능성에 대비해, 잠기는 순간 세션도 강제 로그아웃해야 한다.
         verify(authService).logout(USER_ID);
         verify(userRepository, never()).delete(any());
+        // 보안 핵심: 임계치에 도달한 시점에 바로 거부돼야 하고, 비밀번호 비교 자체가 실행되면 안 된다
+        // (동시 요청이 이 단계를 전부 통과해버리는 레이스 컨디션을 막기 위한 설계).
+        verify(passwordEncoder, never()).matches(any(), any());
     }
 
     @Test
@@ -150,7 +156,7 @@ class UserServiceTest {
         // given
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(redisTemplate.hasKey(LOCK_KEY)).thenReturn(true);
+        stubScript(-1L);
         when(redisTemplate.getExpire(LOCK_KEY)).thenReturn(250L);
 
         // when & then
@@ -169,7 +175,7 @@ class UserServiceTest {
         // given
         User user = localUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(redisTemplate.hasKey(LOCK_KEY)).thenReturn(false);
+        stubScript(1L);
         when(passwordEncoder.matches("correct", "encodedPassword")).thenReturn(true);
 
         // when
@@ -178,8 +184,9 @@ class UserServiceTest {
         // then
         verify(redisTemplate).delete(ATTEMPT_KEY);
         verify(userRepository).delete(user);
-        // 실패 카운터 증가 스크립트는 비밀번호가 틀렸을 때만 호출되어야 한다.
-        verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any(), any(), any());
+        // 보안 핵심: 비밀번호가 맞든 틀리든, 잠금 판정 스크립트는 비교 전에 항상 한 번 호출돼야 한다
+        // (관문을 먼저 통과시키는 방식으로 레이스 컨디션을 막는 설계이기 때문).
+        verify(redisTemplate).execute(any(RedisScript.class), eq(SCRIPT_KEYS), any(), any(), any());
     }
 
     @Test
