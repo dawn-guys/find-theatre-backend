@@ -125,6 +125,33 @@ server:
       # 프록시만 속한 아주 좁은 대역)로 좁혀서 TRUSTED_PROXY_CIDR에 넣어야 한다.
       internal-proxies: ${TRUSTED_PROXY_CIDR:^$}
 
+# 서버 상태 확인(외부 감시, 배포 판정, Compose healthcheck)과 지표(Grafana로 보내는 수집 프로그램이 읽음).
+# health는 응답이 UP/DOWN만 보이고, DB·Valkey 연결이 끊기면 DOWN(503)이 된다.
+# 서버에서는 Caddy가 health를 감시 계정으로만 열고 나머지 /actuator 경로는 막는다. 설계: docs/docker/04-dev-server-plan.md 7단계
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+      # /actuator(공개된 경로 목록)도 열지 않는다.
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      show-details: never
+      # 쿠버네티스용 liveness·readiness 그룹을 쓰지 않는다. 켜 두면 응답에 그룹 목록이 붙는다.
+      probes:
+        enabled: false
+  health:
+    mail:
+      # 켜 두면 health를 볼 때마다 SMTP 서버(Gmail)에 접속한다. 메일 장애로 서버 전체가 DOWN이 되지 않게 끈다.
+      enabled: false
+  metrics:
+    distribution:
+      # 요청별 응답 시간의 95번째 백분위수를 앱이 계산해 내보낸다(대시보드의 p95).
+      percentiles:
+        http.server.requests: 0.95
+
 ---
 # 로컬 개발 전용. 개인별 설정(로그 레벨 등)만 Git에서 제외된 application-local.yml에 둔다.
 spring:

@@ -17,6 +17,7 @@
 | 배포 기록 | `/var/log/findtheatre/deploy.log` (한 줄에 시각, 결과, 브랜치, 이전 커밋 → 새 커밋) |
 | 백업 | `/var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS.dump`, 매일 03:30, 7개 보관. 기록은 `/var/log/findtheatre/backup.log` |
 | 예약 작업 | `/etc/cron.d/findtheatre` (백업). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
+| 상태 확인 | `https://<도메인>/actuator/health` (외부에서는 감시 계정 필요, "11. 감시 계정과 Caddy 설정"). 앱 안에서는 인증 없이 `http://localhost:8080/actuator/health` |
 
 **환경별 차이**
 
@@ -54,7 +55,34 @@ cd /opt/findtheatre/repo
 sudo deploy/deploy.sh
 ```
 
-- `deploy.sh`가 하는 일: 원격 커밋 받기 → 새 번호 SQL이 있으면 멈춤 → 실행 중인 이미지를 `previous`로 보관 → 빌드 → 앱 교체 → 판정(앱 응답 + DB·Valkey 연결) → 실패하면 이전 이미지와 이전 커밋으로 되돌림.
+- `deploy.sh`가 하는 일: 원격 커밋 받기 → 새 번호 SQL이 있으면 멈춤 → 실행 중인 이미지를 `previous`로 보관 → 빌드 → 앱 교체 → 판정(앱 안에서 상태 확인이 200 `UP`, 즉 DB·Valkey까지 연결됨) → 실패하면 이전 이미지와 이전 커밋으로 되돌림. 되돌린 이전 버전이 상태 확인 경로가 생기기 전 것이면 예전 방식(API 문서 + 연결 확인)으로 판정한다.
+- `deploy.sh`는 앱만 바꾼다. **Caddy 설정(`deploy/Caddyfile`, `docker-compose.server.yml`의 caddy)이 바뀐 커밋**은 아래 "Caddy 설정이 바뀐 커밋 배포"를 따른다.
+
+**Caddy 설정이 바뀐 커밋 배포**
+
+Caddy를 앱보다 먼저 바꿔야 해서 코드를 직접 받는다. 그러면 `deploy.sh`는 받은 뒤의 커밋을 "이전 커밋"으로 기록하므로 번호 SQL 검사(`STOP_SCHEMA`)가 비고, 실패해도 저장소를 되돌리지 않는다. 그래서 받기 전에 이전 커밋을 적고 SQL을 직접 확인한다.
+
+```bash
+cd /opt/findtheatre/repo
+git fetch
+git rev-parse --short HEAD                                       # 이전 커밋. 적어 둔다
+git diff --name-only HEAD '@{u}' -- 'docs/sql/[0-9]*.sql'        # 비어 있어야 한다. 나오면 "3." 절차를 먼저
+git pull --ff-only
+sudo deploy/apply-caddy.sh                                       # 실패하면 여기서 멈춘다(앱 배포 안 함)
+sudo deploy/deploy.sh
+```
+
+- `apply-caddy.sh`가 실패하면: 설정을 고치거나, 저장소를 이전 커밋으로 되돌리고(`git reset --hard <이전 커밋>`) `sudo deploy/apply-caddy.sh`를 다시 실행해 이전 Caddy 설정으로 돌아간다.
+- **이전 커밋에 `apply-caddy.sh`가 없으면**(상태 확인·감시 계정을 처음 들이는 전환, 서버 `4f6ee64` 이전): 먼저 실행 중인 앱이 상태 확인 경로가 없는 이전 앱인지 확인한다. 아래 첫 명령이 `401`이면 이전 앱이다. 그때만 저장소를 되돌리고 기존 명령으로 이전 Caddy를 다시 만든다.
+
+  ```bash
+  sudo deploy/compose.sh exec -T app curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8080/actuator/health   # 401이어야 한다
+  git reset --hard <이전 커밋>
+  sudo deploy/compose.sh up -d --no-deps --force-recreate caddy
+  ```
+
+  첫 명령이 `200`이면 새 앱이 떠 있는 것이다. 이때 이전 Caddy 설정으로 돌아가면 상태 확인과 지표가 외부에 공개되므로 되돌리지 않는다. Caddy는 멈춘 채로 두고 새 설정을 고쳐 `apply-caddy.sh`를 다시 실행한다.
+- `deploy.sh`가 `ROLLBACK`이면: 이미지는 이전 것으로 돌아갔지만 저장소와 Caddy는 새 커밋에 있다. 이전 상태로 맞추려면 `git reset --hard <이전 커밋>` → `sudo deploy/apply-caddy.sh`. 새 Caddy 설정이 이전 앱과 함께 동작해도 되는 변경(예: 경로 차단 추가)이면 그대로 두고 원인을 고쳐 다시 배포한다.
 - 걸리는 시간: 코드가 바뀌면 1~2분, 실패해서 되돌리면 최대 약 4분.
 - 끝나면 결과를 확인한다.
 
@@ -345,7 +373,7 @@ sudo awk -F= '/^[A-Z]/ {print $1, length($2)}' /etc/findtheatre/app.env   # 키 
 sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 ```
 
-- 작성 규칙: 따옴표·`$`·공백을 쓰지 않는다. CORS 주소 끝에 `/`를 붙이지 않는다(브라우저의 `Origin`에는 없다).
+- 작성 규칙: 따옴표·`$`·공백을 쓰지 않는다. 예외는 `HEALTH_AUTH_HASH` 하나로, 작은따옴표로 감싼다("11."). CORS 주소 끝에 `/`를 붙이지 않는다(브라우저의 `Origin`에는 없다).
 - 앱만 다시 만들므로 수십 초 멈춘다. 1분쯤 뒤 서버 밖에서 `/v3/api-docs`가 200인지 보고, 바꾼 기능을 직접 확인한다.
 - `APP_DOMAIN`을 바꿨다면 `app` 대신 `caddy`도 다시 만들어야 하고 인증서를 새로 받는다.
 - 확인이 끝나면 백업 파일을 지운다(비밀값이 들어 있다).
@@ -366,7 +394,7 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
    ```
 
 2. 읽기 전용 배포 키를 만들어 GitHub 저장소에 등록하고 `/opt/findtheatre/repo`에 clone한다(배포 키가 조직 정책으로 막혀 있으면 조직 admin에게 요청). 이 경로에 `.env`를 만들지 않는다.
-3. 환경 파일 `/etc/findtheatre/app.env`를 만든다(root, `600`). `configuration.md`의 변수를 모두 넣는다. DB·Valkey 비밀번호와 JWT 비밀키는 서버에서 `openssl rand -hex 32`로 만들어 바로 파일에 쓴다. 메일 앱 비밀번호는 서버용으로 새로 발급한다.
+3. 환경 파일 `/etc/findtheatre/app.env`를 만든다(root, `600`). `configuration.md`의 변수를 모두 넣는다. DB·Valkey 비밀번호와 JWT 비밀키는 서버에서 `openssl rand -hex 32`로 만들어 바로 파일에 쓴다. 메일 앱 비밀번호는 서버용으로 새로 발급한다. 감시 계정(`HEALTH_AUTH_USER`, `HEALTH_AUTH_HASH`)은 "11. 감시 계정과 Caddy 설정"대로 만든다. 없으면 Compose가 실행되지 않는다.
 4. DB·캐시만 먼저 띄우고 스키마를 적용한다. **`000_schema.sql` 다음에 `docs/sql/`의 번호 SQL을 번호 순서대로 모두 적용한다**(지금은 `001_wishlist_indexes.sql`까지). 적용 방법은 "3. 스키마 변경이 있는 배포"의 4번과 같다. `../sql/README.md` 적용 기록에 남긴다.
 
    ```bash
@@ -423,3 +451,48 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
   sudo deploy/compose.sh exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -f /tmp/$f"
   echo "종료 코드 $?"; rm /tmp/$f
   ```
+
+## 11. 감시 계정과 Caddy 설정
+
+외부 감시 서비스가 `https://<도메인>/actuator/health`를 볼 때 쓰는 계정이다. Caddy가 Basic 인증으로 확인하고, 계정이 없거나 틀리면 401이다. 그 밖의 `/actuator` 경로(지표 `/actuator/prometheus` 포함)는 외부에 404다. 배포 스크립트와 컨테이너 검사, 서버 안의 지표 수집 프로그램은 앱에 직접 요청하므로 이 인증을 거치지 않는다.
+
+**계정 만들기·바꾸기**
+
+1. 비밀번호를 만든다. 원문은 감시 서비스 설정과 팀 비밀번호 관리 도구에만 둔다(채팅·문서에 남기지 않는다).
+
+   ```bash
+   openssl rand -hex 16
+   ```
+
+2. 서버에서 해시를 만든다. 비밀번호는 명령줄 대신 입력으로 넣는다(입력해도 화면에 나오지 않는다).
+
+   ```bash
+   sudo docker run --rm -it caddy:2.11.4 caddy hash-password
+   ```
+
+3. 환경 파일에 넣는다. **해시는 작은따옴표로 감싼다**(`$`가 들어 있어서 감싸지 않으면 Compose가 치환한다).
+
+   ```
+   HEALTH_AUTH_USER=monitor
+   HEALTH_AUTH_HASH='$2a$14$...'
+   ```
+
+4. 적용한다.
+
+   ```bash
+   cd /opt/findtheatre/repo
+   sudo deploy/apply-caddy.sh
+   ```
+
+   `apply-caddy.sh`는 새 설정을 먼저 검사하고(실패하면 실행 중인 Caddy는 그대로), 통과하면 Caddy를 다시 만든 뒤 외부 응답을 확인한다: 상태 확인 무인증 401, `/actuator`·다른 Actuator 경로·health 하위 경로·지표 404, API 문서 200. Caddy를 다시 만드는 몇 초 동안 외부 연결이 끊긴다.
+   - **보호 규칙(401·404)이 하나라도 다르면 Caddy를 멈춰 외부 연결을 막는다.** 상태 확인이나 지표가 공개된 채로 두지 않기 위해서다. 설정을 고쳐 다시 실행하거나, 아래 "Caddy 설정이 바뀐 커밋 배포"의 이전 커밋으로 저장소를 되돌린 뒤 다시 실행한다.
+   - API 문서만 200이 아니면 앱 쪽 문제일 수 있어 경고만 한다.
+
+5. 감시 계정으로 확인한다. 비밀번호는 명령줄에 쓰지 않고, 입력 요청이 나오면 넣는다(셸 기록과 프로세스 목록에 남지 않게).
+
+   ```bash
+   curl -u monitor https://<도메인>/actuator/health    # → {"status":"UP"}
+   ```
+
+**상태 확인이 DOWN을 알리기까지 걸리는 시간**: DB가 멈추면 약 30초, Valkey가 멈추면 약 60초 뒤에 503 `DOWN`이 나온다(연결 대기 한도). 감시 서비스는 시간 초과도 실패로 보므로 알림은 온다. 더 빨리 알리려면 앱의 연결 대기 한도를 줄여야 하는데, 평소 요청에도 영향을 주므로 따로 정한다.
+

@@ -83,7 +83,7 @@ if compose up -d --no-build app && app_ready; then
 fi
 
 # 스택 트레이스 끝부분만 보면 원인이 잘리므로 ERROR·예외·Caused by 줄만 골라 보여준다.
-echo "앱이 ${HEALTH_TIMEOUT}초 안에 응답하지 않았거나 DB·Valkey 연결 확인에 실패했습니다. 로그의 오류 줄:" >&2
+echo "새 버전의 상태 확인이 ${HEALTH_TIMEOUT}초 안에 UP(200)이 되지 않았습니다. 로그의 오류 줄:" >&2
 compose logs --no-log-prefix --tail 500 app 2>/dev/null \
 	| grep -E ' ERROR |^[a-zA-Z_$.]+(Exception|Error)(: |$)|^Caused by: ' | tail -15 >&2 || true
 echo "전체 로그: sudo deploy/compose.sh logs --tail 200 app" >&2
@@ -95,7 +95,7 @@ fi
 
 docker tag "$IMAGE:previous" "$IMAGE:latest"
 rollback_repo
-if compose up -d --no-build --force-recreate app && app_ready; then
+if compose up -d --no-build --force-recreate app && previous_app_ready; then
 	record ROLLBACK "새 버전 확인 실패. 이전 이미지와 $prev_sha로 되돌림"
 	exit 1
 fi
