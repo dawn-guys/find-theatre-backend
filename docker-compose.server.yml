@@ -1,0 +1,76 @@
+# 서버용 override. 기본 docker-compose.yml에 덧씌워 쓴다. 명령은 deploy/compose.sh로 실행한다.
+# 비밀값은 서버 환경 파일(/etc/findtheatre/app.env)에만 둔다. 이 파일에는 서버 구성에 따라 정해지는 값만 커밋한다.
+# postgres·redis의 ports는 여기서 다시 정의하지 않는다(목록이 합쳐져 의도하지 않은 바인딩이 생긴다).
+# 설명: docs/docker/04-dev-server-plan.md, docs/docker/configuration.md
+
+# 컨테이너 로그가 디스크를 채우지 않게 서비스마다 10MB x 3개까지만 보관한다(docker logs로 보는 로그).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    restart: unless-stopped
+    logging: *default-logging
+
+  redis:
+    restart: unless-stopped
+    logging: *default-logging
+
+  app:
+    build: .
+    image: findtheatre-app:latest
+    container_name: findtheatre-app
+    restart: unless-stopped
+    logging: *default-logging
+    env_file: ${APP_ENV_FILE:-/etc/findtheatre/app.env}
+    environment:
+      # 아래 값은 환경 파일보다 우선한다.
+      SPRING_PROFILES_ACTIVE: dev
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      TZ: Asia/Seoul
+      # Caddy 한 곳만 신뢰한다(아래 caddy의 ipv4_address). 빈 값으로 두지 않는다.
+      TRUSTED_PROXY_CIDR: 172.30.0.10/32
+    # 앱 포트는 호스트에 공개하지 않는다. Caddy만 컨테이너 네트워크로 접근한다.
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.11.4
+    container_name: findtheatre-caddy
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?환경 파일에 APP_DOMAIN이 필요합니다}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # 인증서. 지우면 다시 발급받아야 하고 Let's Encrypt 발급 횟수 제한에 걸릴 수 있다.
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+    depends_on:
+      - app
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

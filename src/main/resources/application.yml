@@ -3,7 +3,7 @@ spring:
     name: find-theatre-backend
 
   # 프로젝트 루트의 .env를 읽는다(로컬용). 서버에서는 파일 없이 OS 환경변수로 주입하며, OS 환경변수가 .env보다 우선한다.
-  # 활성 프로필은 여기서 정하지 않는다: 로컬은 bootRun 설정·IDE 실행 구성, 서버는 systemd ExecStart에서 지정한다.
+  # 활성 프로필은 여기서 정하지 않는다: 로컬은 bootRun 설정·IDE 실행 구성, 서버는 docker-compose.server.yml에서 지정한다.
   # 변수 목록: docs/docker/configuration.md
   config:
     import: optional:file:.env[.properties]
@@ -112,6 +112,8 @@ server:
       protocol-header: X-Forwarded-Proto
       # 리버스 프록시의 실제 IP(대역)만 신뢰한다. 이 값은 환경변수(TRUSTED_PROXY_CIDR)로만
       # 주입하고, 여기서 기본값으로는 절대 매치되지 않는 패턴(^$)을 둔다.
+      # 값에 '/'가 있으면 CIDR(예: 172.30.0.10/32), 없으면 정규식으로 해석된다(Tomcat 11).
+      # 서버는 docker-compose.server.yml이 Caddy의 고정 IP를 넣는다. 빈 문자열은 쓰지 않는다.
       # 즉 배포 환경마다 실제 프록시 IP를 명시적으로 넣지 않는 한, X-Forwarded-For는
       # 무조건 무시되고 실제 접속 IP만 사용된다 (기본값이 안전한 쪽으로 fail-closed).
       # 10.0.0.0/8, 172.16.0.0/12 같은 사내망 전체를 신뢰하면 같은 대역의 다른 서버/컨테이너가

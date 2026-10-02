@@ -2,7 +2,7 @@
 
 ## 목표
 
-04에서 검증한 절차(jar + systemd + 환경 파일)로 운영 서버를 띄운다. 운영 DB 방식과 도메인이 정해지지 않았으므로, 이 문서는 **결정 기준과 결정 후 할 일**을 정리한다.
+04에서 검증한 절차(앱 컨테이너 + Compose + 환경 파일)로 운영 서버를 띄운다. 운영 DB 방식과 도메인이 정해지지 않았으므로, 이 문서는 **결정 기준과 결정 후 할 일**을 정리한다.
 
 **전제:** 04 완료. 아래 결정 1·2·3 확정.
 
@@ -33,16 +33,17 @@
   - 필요한 항목은 01의 환경변수 계약(`configuration.md`, `.env.example`)에 변수로 추가한다. 예: `DB_SSL_MODE`, `REDIS_SSL_ENABLED`, `REDIS_USERNAME`. 로컬 기본값은 지금 동작(TLS 없음)을 유지한다.
   - 개발 서버에서 같은 설정으로 먼저 접속을 검증할 수 없다면, 운영 배포 전에 임시 인스턴스로 확인한다.
 
-### 운영 서버 선택 (2026-09 기준, 조건은 계약 시 다시 확인)
+### 운영 서버 위치
 
-- **추천: 서울 리전 저가 x86 VM(메모리 2GB 이상)**, 예: AWS Lightsail 등 월 고정 요금 VPS. 공식 PostGIS 이미지를 그대로 쓸 수 있고 조건이 안정적이다. 아시아 리전은 포함 전송량이 다른 리전보다 적을 수 있으니 확인한다.
-- **초기 비용 절감:** AWS 신규 계정은 $100~200 크레딧을 6개월(또는 소진 시까지) 쓸 수 있다. 기간 한정이므로 만료 후 이전 계획을 함께 세운다.
-- **Oracle Always Free는 운영에 쓰지 않는다.** 2026-06에 한도가 예고 없이 절반으로 줄었고, 유휴 회수 정책이 있다. 개발 서버(04)에만 쓴다.
+04에서 서버를 GCP x86 VM(e2-medium, 메모리 4GB)으로 정했다(2026-09). x86이라 공식 PostGIS 이미지를 그대로 쓸 수 있다.
+
+- **개발 서버와 같은 VM:** 추가 비용이 없다. 04 5단계에서 잰 메모리(시작 직후, 동기화 중, 재빌드 중)로 prod 한 벌이 더 들어갈 여유가 있는지 보고 정한다. 같은 VM이면 Compose 프로젝트·볼륨·환경 파일을 dev와 분리하고, Caddy 하나가 두 도메인을 받는다. dev 작업(재빌드, 동기화)이 prod 응답에 영향을 줄 수 있다.
+- **별도 VM:** dev와 격리된다. VM 비용이 추가된다.
 - 시간대(`TZ=Asia/Seoul`)와 메모리 기준은 04와 같다.
 
 ## 결정 2. 도메인과 HTTPS
 
-- 도메인이 확정되면 HTTPS를 적용한다. 방식(앞단 리버스 프록시 + 무료 인증서 등)은 이때 정한다.
+- 우선 DuckDNS `showmoa.duckdns.org`를 쓰고, HTTPS는 04와 같은 방식(Caddy + Let's Encrypt)으로 적용한다. 정식 도메인을 살지는 따로 정한다.
 - 구글 로그인은 도메인과 HTTPS가 있어야 동작한다.
 
 ## 결정 3. 스키마 관리 방식 (운영 배포 전 관문)
@@ -56,8 +57,8 @@
 ## 결정 후 할 일
 
 1. 04의 절차로 서버를 준비한다. 운영 전용 계정·환경 파일을 쓰고, 개발 서버와 **비밀값을 공유하지 않는다**(JWT, DB, Valkey, OAuth client secret).
-   - DB를 직접 설치(apt)로 정했다면 04의 Docker 절차를 쓸 수 없다. `server-deploy-guide.md`에 설치(PostgreSQL 18·PostGIS 3.6), 접속 설정(`listen_addresses = 'localhost'`, `pg_hba.conf`), 스키마 적용(03의 적용 명령), 백업, 재부팅 후 자동 시작 절차를 별도 섹션으로 쓴다. Valkey는 Docker를 그대로 쓸 수 있다.
-2. systemd `ExecStart`에 `--spring.profiles.active=prod`를 적어 실행한다. `application-prod.yml`은 01에서 정한 방식(비밀 없는 버전을 새로 작성해 커밋)을 따른다.
+   - DB를 직접 설치(apt)로 정했다면 04의 Docker 절차를 쓸 수 없다. `server-deploy-guide.md`에 설치(PostgreSQL 18·PostGIS 3.6), 접속 설정(`listen_addresses = 'localhost'`, `pg_hba.conf`), 스키마 적용(03의 적용 명령), 백업, 재부팅 후 자동 시작 절차를 별도 섹션으로 쓴다. Valkey는 Docker를 그대로 쓸 수 있다. 앱 컨테이너가 호스트의 DB에 접속하도록 `DB_HOST`와 DB 접속 허용 범위를 함께 정한다.
+2. 운영용 Compose override에서 `SPRING_PROFILES_ACTIVE=prod`를 지정한다(04의 `docker-compose.server.yml`이 `dev`를 지정하는 방식과 같다). `application-prod.yml`은 01에서 정한 방식(비밀 없는 버전을 새로 작성해 커밋)을 따른다.
 3. 빈 DB에 결정 3의 방식으로 스키마를 적용하고, 적용 기록을 남긴다.
 4. 구글·카카오 콘솔에 운영 redirect URI(`https://<도메인>/login/oauth2/code/{google,kakao}`)를 등록하고, `APP_CORS_ALLOWED_ORIGINS`·`APP_OAUTH2_REDIRECT_URI`를 운영 프론트 주소로 넣는다.
 5. `server-deploy-guide.md`에 운영 환경의 차이(DB, 도메인, 백업)를 "환경별 차이" 표로 추가한다.

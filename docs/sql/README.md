@@ -38,6 +38,13 @@ docker compose cp docs/sql/<파일> postgres:/tmp/<파일>
 docker compose exec postgres psql -v ON_ERROR_STOP=1 --single-transaction -U <계정> -d <DB명> -f /tmp/<파일>
 ```
 
+개발·운영 서버에서는 `docker compose` 대신 `sudo deploy/compose.sh`를 쓴다(서버 환경 파일과 서버 설정을 함께 읽는다. `docs/docker/04-dev-server-plan.md` 3단계). 계정·DB명은 컨테이너의 환경변수로 넘긴다.
+
+```bash
+sudo deploy/compose.sh cp docs/sql/<파일> postgres:/tmp/<파일>
+sudo deploy/compose.sh exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /tmp/<파일>'
+```
+
 - 종료 코드가 0이 아니면 아무것도 적용되지 않은 것이다. 오류를 해결하고 다시 적용한다.
 - `000_schema.sql`은 빈 DB 전용이다. 테이블이 이미 있으면 첫 `CREATE TABLE`에서 멈추고 전체가 롤백된다.
 - `000_schema.sql`은 PostGIS 확장을 만들므로 superuser로 실행한다. 앱 전용 일반 계정으로 적용하려면 관리자가 그 DB에 `CREATE EXTENSION postgis;`를 먼저 실행해 둔다. 스크립트는 `IF NOT EXISTS`라 이 줄을 건너뛰고, 테이블은 적용한 계정 소유로 만들어진다.
@@ -63,7 +70,8 @@ select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'w
 
 | 서버 | 파일 | 적용일 | 적용한 사람 | 비고 |
 | --- | --- | --- | --- | --- |
-| 개발 | | | | |
+| 개발 | `000_schema.sql` | 2026-09-27 | 양덕관 | 배포 커밋 `774557a`. 첫 시도는 PostGIS 초기화 중 적용돼 롤백됐고(healthcheck 수정, `docs/docker/04-dev-server-plan.md` 3단계), 재적용은 종료 코드 0. 확인 쿼리 정상(PostGIS 3.6.4, 테이블 7개, URL 컬럼 `text`, 찜 외래키 `ON DELETE CASCADE`) |
+| 개발 | `001_wishlist_indexes.sql` | 2026-09-29 | 양덕관 | 배포 커밋 `5d7ccb2`. 적용 전 백업(`findtheatre-20260929-194409.dump`), 종료 코드 0, `\di`로 인덱스 2개 확인. 이어서 `deploy.sh`로 `9460674` 배포 `SUCCESS` |
 | 운영 | | | | |
 
 ## 남은 결정
