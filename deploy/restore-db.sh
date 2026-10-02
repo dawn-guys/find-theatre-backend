@@ -4,7 +4,8 @@
 #       sudo deploy/restore-db.sh --abort    중간에 멈춘 복원을 복원 전 DB로 되돌린다
 #       sudo deploy/restore-db.sh --finish   검증까지 끝난 뒤 멈췄을 때 외부 연결만 연다
 # 옵션: --skip-current-backup  지금 DB가 망가져 백업할 수 없을 때
-#       --allow-schema-diff    백업과 지금 DB의 스키마가 달라도 진행할 때(앱 버전이 백업과 맞아야 한다)
+#       --allow-schema-diff    백업과 지금 DB의 스키마가 달라도 진행할 때. 스키마 변경을 되돌리면서 차이가 그 SQL의 변경뿐임을
+#                              확인했거나, 지금 DB가 망가져 비교가 의미 없을 때만 쓴다(앱 버전이 백업과 맞아야 한다)
 # 백업 시각 이후의 가입·찜·동기화 데이터는 서비스 DB에서 사라진다. 전환 직전까지의 데이터는 남겨 둔 이전 DB에 있다.
 # 모든 로그인이 풀린다(JWT 비밀키 교체, Valkey 비움). 가이드: docs/docker/server-deploy-guide.md
 #
@@ -41,10 +42,8 @@ require_root
 # compose exec -T는 표준 입력을 읽어 버린다. 확인 입력은 따로 떼어 둔 3번으로만 읽고, 나머지 명령에는 빈 입력을 준다.
 exec 3<&0 </dev/null
 umask 077
-mkdir -p "$LOG_DIR" "$(dirname "$STATE_FILE")"
-# 배포와 동시에 돌지 않게 배포와 같은 잠금을 쓴다.
-exec 9>"$LOG_DIR/deploy.lock"
-flock -n 9 || die "배포나 다른 복원이 진행 중입니다."
+mkdir -p "$(dirname "$STATE_FILE")"
+take_lock
 
 # ---- DB 조작 (모두 관리 DB postgres에 접속해서 한다. 대상 DB에 접속하면 이름을 바꿀 수 없다) ----
 
@@ -197,7 +196,8 @@ on_exit() {
 복원 전 DB로 되돌리려면: sudo deploy/restore-db.sh --abort" >&2
 		;;
 	verified)
-		echo "중단: 검증은 끝났지만 외부 연결을 열지 못했습니다. 열려면: sudo deploy/restore-db.sh --finish" >&2
+		echo "중단: 검증은 끝났지만 외부 연결을 확인하지 못했습니다(Caddy가 떠 있을 수 있음).
+다시 확인하고 열려면: sudo deploy/restore-db.sh --finish   복원 전으로 되돌리려면: sudo deploy/restore-db.sh --abort" >&2
 		;;
 	esac
 	exit "$code"
@@ -219,21 +219,23 @@ start_and_open() {
 	open_external
 }
 
-# Caddy를 띄우고 서버 안에서 도메인으로 HTTPS 응답을 확인한다(Caddy가 요청을 받기까지 잠깐 걸린다).
-# 검증은 이미 끝났으므로 상태 파일은 지운다. 응답 확인에 실패하면 Caddy 쪽 문제로 알리고 1로 끝낸다.
+# Caddy를 띄우고 서버 안에서 도메인으로 HTTPS 응답을 확인한 뒤에 상태 파일을 지운다(Caddy가 요청을 받기까지 잠깐 걸린다).
+# 응답을 확인하지 못하면 상태 파일(verified)을 남기고 1로 끝낸다. --finish로 다시 확인하거나 --abort로 되돌린다.
 open_external() {
 	local domain code=""
 	compose up -d --no-build caddy
-	rm -f "$STATE_FILE"
-	phase=""
 	domain="$(compose exec -T caddy printenv APP_DOMAIN)" || domain=""
 	for _ in $(seq 1 30); do
 		code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/v3/api-docs")" || true
-		[[ "$code" == 200 ]] && { echo "외부 연결을 열었습니다(https://$domain 응답 200)."; return 0; }
+		if [[ "$code" == 200 ]]; then
+			rm -f "$STATE_FILE"
+			phase=""
+			echo "외부 연결을 열었습니다(https://$domain 응답 200)."
+			return 0
+		fi
 		sleep 1
 	done
-	echo "DB 복원은 끝났지만 Caddy가 응답하지 않습니다(마지막 응답: ${code:-없음}). 확인: sudo deploy/compose.sh logs --tail 50 caddy" >&2
-	exit 1
+	die "DB 복원과 앱 확인은 끝났지만 Caddy가 응답하지 않습니다(마지막 응답: ${code:-없음}). 확인: sudo deploy/compose.sh logs --tail 50 caddy"
 }
 
 # ---- --finish / --abort ----
@@ -260,7 +262,9 @@ if [[ "$mode" == abort ]]; then
 		echo "되돌렸습니다. 서비스는 바뀌지 않았습니다."
 		exit 0
 	fi
-	compose stop app || true
+	# 외부부터 막는다. 외부를 열던 중에 멈췄다면 Caddy가 이미 떠 있을 수 있다.
+	compose stop caddy
+	compose stop app
 	live_name="$(db_name_of_oid "$live_oid")"
 	[[ -n "$live_name" ]] || die "복원 전 DB(OID $live_oid)를 찾을 수 없습니다. 직접 확인이 필요합니다."
 	if [[ "$live_name" != "$db" ]]; then
@@ -334,8 +338,9 @@ if [[ -s "$LOG_DIR/restore-schema-diff.txt" ]]; then
 		echo "경고: 스키마가 다르지만 --allow-schema-diff로 진행합니다. 차이: $LOG_DIR/restore-schema-diff.txt" >&2
 	else
 		head -20 "$LOG_DIR/restore-schema-diff.txt" >&2
-		die "백업과 지금 DB의 스키마가 다릅니다(위 차이, - 지금 DB, + 백업). 백업을 만든 때의 앱 버전으로 되돌린 뒤 복원하거나,
-지금 DB가 망가져 비교가 의미 없다면 --allow-schema-diff를 붙이세요. 새 DB를 지웠고 서비스는 그대로입니다."
+		die "백업과 지금 DB의 스키마가 다릅니다(위 차이, - 지금 DB, + 백업. 전체: $LOG_DIR/restore-schema-diff.txt).
+스키마 변경을 되돌리는 중이면 앱 버전을 맞추고 차이가 되돌리는 SQL의 변경뿐인지 확인한 뒤(가이드 '스키마 변경 되돌리기'),
+지금 DB가 망가져 비교가 의미 없다면 그대로 --allow-schema-diff를 붙여 다시 실행하세요. 새 DB를 지웠고 서비스는 그대로입니다."
 	fi
 fi
 echo "복원·검사 완료. 테이블별 행 수:"

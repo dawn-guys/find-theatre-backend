@@ -2,7 +2,8 @@
 # DB 또는 Valkey 비밀번호를 새 무작위 값으로 바꾼다. 새 값은 화면에 출력하지 않고 환경 파일에만 쓴다.
 # 사용: sudo deploy/rotate-password.sh db
 #       sudo deploy/rotate-password.sh redis
-# 컨테이너를 다시 만들므로 수십 초 동안 서비스가 멈춘다. Valkey를 바꾸면 저장된 로그인 토큰·인증코드가 사라진다.
+# 컨테이너를 다시 만들므로 수십 초 동안 서비스가 멈춘다. Valkey를 바꾸면 저장된 refresh 토큰·인증코드가 사라진다
+# (이미 발급된 access token은 만료될 때까지 유효하다. 즉시 모두 로그아웃시키려면 JWT 비밀키도 바꾼다).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -13,6 +14,7 @@ redis) key=REDIS_PASSWORD ;;
 esac
 
 require_root
+take_lock
 require_no_pending_restore
 ENV_FILE="${APP_ENV_FILE:-/etc/findtheatre/app.env}"
 grep -q "^$key=" "$ENV_FILE" || die "환경 파일에 $key 줄이 없습니다: $ENV_FILE"

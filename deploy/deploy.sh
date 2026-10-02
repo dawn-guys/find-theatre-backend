@@ -10,13 +10,9 @@ IMAGE=findtheatre-app
 APP_CONTAINER=findtheatre-app
 
 require_root
+take_lock
 require_no_pending_restore
-mkdir -p "$LOG_DIR"
 DEPLOY_LOG="$LOG_DIR/deploy.log"
-
-# 배포가 동시에 두 번 돌지 않게 한다.
-exec 9>"$LOG_DIR/deploy.lock"
-flock -n 9 || die "다른 배포가 진행 중입니다."
 
 branch="$(repo_git rev-parse --abbrev-ref HEAD)"
 prev_sha="$(repo_git rev-parse --short HEAD)"

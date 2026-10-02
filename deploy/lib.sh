@@ -74,7 +74,16 @@ psql_in() {
 		sh "$db" "$@"
 }
 
-# 서비스 DB 복원(restore-db.sh)이 중간에 멈춘 상태면 다른 작업을 하지 않는다.
+# 배포·비밀번호 교체·DB 복원이 동시에 돌지 않게 같은 잠금을 잡는다(스크립트가 끝나면 풀린다).
+# 하나가 컨테이너를 멈춘 사이 다른 하나가 compose up으로 다시 띄우는 일을 막는다.
+take_lock() {
+	mkdir -p "$LOG_DIR"
+	exec 9>"$LOG_DIR/deploy.lock"
+	flock -n 9 || die "다른 배포·비밀번호 교체·DB 복원이 진행 중입니다."
+}
+
+# 서비스 DB 복원(restore-db.sh)이 중간에 멈춘 상태면 다른 작업을 하지 않는다. take_lock 뒤에 부른다
+# (잠금 전에 검사하면 검사와 잠금 사이에 복원이 시작될 수 있다).
 # 이 상태에서 앱이나 Caddy를 다시 띄우면 검증하지 않은 DB로 외부 요청을 받는다.
 RESTORE_STATE_FILE="${FINDTHEATRE_STATE_DIR:-/var/lib/findtheatre}/restore.state"
 require_no_pending_restore() {
