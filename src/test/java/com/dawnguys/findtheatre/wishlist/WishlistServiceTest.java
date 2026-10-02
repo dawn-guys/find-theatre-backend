@@ -175,7 +175,9 @@ class WishlistServiceTest {
 				projection("공연중", TODAY.minusDays(1), TODAY.plusDays(1), false),
 				projection("공연예정", TODAY.plusDays(1), TODAY.plusDays(2), false),
 				projection("종료", TODAY.minusDays(2), TODAY.minusDays(1), false),
-				projection("오픈런", TODAY.minusDays(2), TODAY.minusDays(1), true)),
+				projection("오픈런", TODAY.minusDays(2), TODAY.plusDays(30), true),
+				// 종료일이 지난 오픈런은 KOPIS 갱신이 안 된 것일 뿐 실제로는 끝난 공연이다.
+				projection("종료일_지난_오픈런", TODAY.minusDays(2), TODAY.minusDays(1), true)),
 				PageRequest.of(0, 20), false);
 		when(wishlistRepository.findWishlistItems(eq(USER_ID), eq(TODAY), any(Pageable.class))).thenReturn(slice);
 
@@ -184,7 +186,7 @@ class WishlistServiceTest {
 
 		// then
 		assertThat(response.content()).extracting(item -> item.status().name())
-				.containsExactly("ONGOING", "UPCOMING", "ENDED", "ONGOING");
+				.containsExactly("ONGOING", "UPCOMING", "ENDED", "ONGOING", "ENDED");
 		assertThat(response.content()).extracting(item -> item.isWished()).containsOnly(true);
 		assertThat(response.page()).isZero();
 		assertThat(response.size()).isEqualTo(20);
