@@ -31,15 +31,20 @@ public class EmailVerificationService {
     private final RedisTemplate<String, String> redisTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public long sendCode(String email, String clientIp) {
+    // 메일을 실제로 보내든 안 보내든(중복이라 생략하든) 호출 시점에 한 번은 반드시 거쳐야 한다.
+    // IP 제한을 여기로 분리해서, "체크만 하고 메일은 생략하는" 경로도 같은 제한을 받게 한다.
+    public void admitAttempt(String clientIp) {
+        checkIpNotExceeded(clientIp);
+    }
+
+    // IP 체크는 호출부(admitAttempt)에서 이미 끝났다고 보고, 이메일 쿨다운 체크 + 실제 발송만 담당.
+    public long issueCode(String email) {
         String cooldownKey = COOLDOWN_PREFIX + email;
         Boolean isOnCooldown = redisTemplate.hasKey(cooldownKey);
 
         if (Boolean.TRUE.equals(isOnCooldown)) {
             throw new BusinessException(ErrorCode.EMAIL_SEND_COOLDOWN);
         }
-
-        checkIpNotExceeded(clientIp);
 
         String code = generateCode();
         emailService.sendVerificationCode(email, code);
@@ -56,7 +61,7 @@ public class EmailVerificationService {
     }
 
     // 같은 IP가 10분 안에 5번 넘게 발송을 시도하면(이메일 주소를 바꿔가며 요청해도)
-    // 더 이상 보내지 않는다. 실제 메일 발송 한도 소진, 제3자 스팸 신고를 막기 위함.
+    // 더 이상 보내지 않는다. 실제 메일 발송한도 소진, 제3자 스팸 신고를 막기 위함.
     private void checkIpNotExceeded(String clientIp) {
         String ipAttemptKey = IP_ATTEMPT_PREFIX + clientIp;
         Long attempts = redisTemplate.opsForValue().increment(ipAttemptKey);

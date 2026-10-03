@@ -30,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -365,5 +366,35 @@ class UserServiceTest {
                 BusinessException.class);
 
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.USER_NOT_FOUND);
+    }
+
+    // ---------- existsByEmail ----------
+
+    @Test
+    void 이메일_존재여부_가입된_이메일이면_true를_반환한다() {
+        when(userRepository.findByEmail("exists@example.com")).thenReturn(Optional.of(localUser()));
+
+        boolean result = userService.existsByEmail("exists@example.com");
+
+        assertThat(result).isTrue();
+    }
+
+    @Test
+    void 이메일_존재여부_가입되지_않은_이메일이면_false를_반환한다() {
+        when(userRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+
+        boolean result = userService.existsByEmail("new@example.com");
+
+        assertThat(result).isFalse();
+    }
+
+    @Test
+    void 이메일_존재여부_DB_조회_실패하면_예외_대신_false를_반환한다() {
+        when(userRepository.findByEmail("fail@example.com"))
+                .thenThrow(new DataAccessResourceFailureException("DB 연결 실패"));
+
+        boolean result = userService.existsByEmail("fail@example.com");
+
+        assertThat(result).isFalse();
     }
 }
