@@ -20,6 +20,10 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -38,6 +42,7 @@ public class SecurityConfig {
         private final CustomOAuth2UserService customOAuth2UserService;
         private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
         private final OAuth2LoginFailureHandler oAuth2LoginFailureHandler;
+        private final ClientRegistrationRepository clientRegistrationRepository;
 
         // 환경(로컬/운영)마다 프론트 주소가 다르므로, 코드에 직접 적지 않고
         // app.cors.allowed-origins(환경변수 APP_CORS_ALLOWED_ORIGINS, 쉼표로 여러 개)에서 읽어온다.
@@ -98,6 +103,27 @@ public class SecurityConfig {
                 return source;
         }
 
+        /**
+         * 브라우저에 카카오/구글 세션이 이미 남아있으면, authorize 요청에 아무 파라미터도 없을 경우
+         * 계정 선택 화면 없이 그 세션의 계정으로 곧장 로그인돼버린다(사용자 입장에선 "자동 로그인"처럼 보임).
+         * registrationId별로 prompt를 강제해 매번 계정 선택/재인증을 요구한다.
+         * - kakao: prompt=login (항상 재로그인)
+         * - google: prompt=select_account (항상 계정 선택)
+         */
+        @Bean
+        public OAuth2AuthorizationRequestResolver authorizationRequestResolver() {
+                DefaultOAuth2AuthorizationRequestResolver resolver = new DefaultOAuth2AuthorizationRequestResolver(
+                                clientRegistrationRepository, "/oauth2/authorization");
+                resolver.setAuthorizationRequestCustomizer(builder -> builder
+                                .attributes(attrs -> {
+                                        String registrationId = (String) attrs
+                                                        .get(OAuth2ParameterNames.REGISTRATION_ID);
+                                        String prompt = "kakao".equals(registrationId) ? "login" : "select_account";
+                                        builder.additionalParameters(params -> params.put("prompt", prompt));
+                                }));
+                return resolver;
+        }
+
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
                 http
@@ -114,8 +140,10 @@ public class SecurityConfig {
                                                 .requestMatchers(HttpMethod.GET, "/api/performances/**").permitAll()
                                                 // 서버 상태 확인(외부 감시·배포 판정)과 지표(서버 안의 수집 프로그램). 서버에서는 Caddy가
                                                 // health를 감시 계정으로만 열고 지표는 외부에 열지 않는다. 다른 Actuator 경로는 공개하지 않는다.
-                                                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/prometheus").permitAll()
-                                                // 외부 감시(UptimeRobot)는 기본으로 HEAD 요청을 보낸다. 본문 없이 응답 코드로 판정한다.
+                                                .requestMatchers(HttpMethod.GET, "/actuator/health",
+                                                                "/actuator/prometheus")
+                                                .permitAll()
+                                                // 외부 감시(UptimeRobot)는 기본으로 HEAD 요청을 보낸다. 본문 없이응답 코드로 판정한다.
                                                 .requestMatchers(HttpMethod.HEAD, "/actuator/health").permitAll()
                                                 .anyRequest().authenticated())
                                 // 401·403은 필터 단계에서 끝나 @RestControllerAdvice를 타지 않는다. 두 핸들러가
@@ -124,6 +152,9 @@ public class SecurityConfig {
                                                 .authenticationEntryPoint(jwtAuthenticationEntryPoint)
                                                 .accessDeniedHandler(jwtAccessDeniedHandler))
                                 .oauth2Login(oauth2 -> oauth2
+                                                .authorizationEndpoint(endpoint -> endpoint
+                                                                .authorizationRequestResolver(
+                                                                                authorizationRequestResolver()))
                                                 .userInfoEndpoint(userInfo -> userInfo
                                                                 .userService(customOAuth2UserService))
                                                 .successHandler(oAuth2LoginSuccessHandler)
