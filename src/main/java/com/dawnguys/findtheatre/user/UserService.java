@@ -89,6 +89,12 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public UserResponse getUser(Long id) {
+        User user = findUserById(id);
+        return UserResponse.from(user);
+    }
+
+    @Transactional(readOnly = true)
     public boolean existsByEmail(String email) {
         try {
             return userRepository.findByEmail(EmailNormalizer.normalize(email)).isPresent();
@@ -98,12 +104,6 @@ public class UserService {
             log.warn("이메일 존재 여부 확인 중 DB 조회 실패, false로 처리", e);
             return false;
         }
-    }
-
-    @Transactional(readOnly = true)
-    public UserResponse getUser(Long id) {
-        User user = findUserById(id);
-        return UserResponse.from(user);
     }
 
     @Transactional
@@ -190,6 +190,10 @@ public class UserService {
             }
 
             clearWithdrawFailures(id);
+        } else {
+            // 소셜 로그인 계정(비밀번호 없음)은 이메일 인증으로 본인확인을 대체한다.
+            // 탈퇴 전 프론트가 /api/email/send + /api/email/verify를 먼저 거쳐야 한다.
+            emailVerificationService.checkVerified(user.getEmail());
         }
 
         userRepository.delete(user);

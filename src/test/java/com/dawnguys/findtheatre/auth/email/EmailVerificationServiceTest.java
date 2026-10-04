@@ -2,6 +2,7 @@ package com.dawnguys.findtheatre.auth.email;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -18,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 @ExtendWith(MockitoExtension.class)
 class EmailVerificationServiceTest {
@@ -36,6 +39,12 @@ class EmailVerificationServiceTest {
 
     @InjectMocks
     private EmailVerificationService emailVerificationService;
+
+    @SuppressWarnings("unchecked")
+    private void stubCheckVerifiedScript(String returnValue) {
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of("email-verified:" + EMAIL))))
+                .thenReturn(returnValue);
+    }
 
     // ---------- admitAttempt ----------
 
@@ -139,19 +148,17 @@ class EmailVerificationServiceTest {
     // ---------- checkVerified ----------
 
     @Test
-    void 인증완료_상태면_통과하고_상태가_소비된다() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get("email-verified:" + EMAIL)).thenReturn("true");
+    void 인증완료_상태면_통과하고_상태가_원자적으로_소비된다() {
+        stubCheckVerifiedScript("true");
 
         emailVerificationService.checkVerified(EMAIL);
 
-        verify(redisTemplate).delete("email-verified:" + EMAIL);
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of("email-verified:" + EMAIL)));
     }
 
     @Test
     void 인증완료_상태가_아니면_거부된다() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get("email-verified:" + EMAIL)).thenReturn(null);
+        stubCheckVerifiedScript(null);
 
         BusinessException exception = catchThrowableOfType(
                 () -> emailVerificationService.checkVerified(EMAIL), BusinessException.class);

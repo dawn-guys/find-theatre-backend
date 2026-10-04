@@ -4,8 +4,10 @@ import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -16,8 +18,6 @@ public class EmailVerificationService {
     private static final String VERIFIED_PREFIX = "email-verified:";
     private static final String COOLDOWN_PREFIX = "email-cooldown:";
     private static final String ATTEMPT_PREFIX = "email-attempt:";
-    // 같은 IP에서 짧은 시간에 서로 다른 이메일로 계속 발송 요청하는 것을 막는다.
-    // "이메일별" 쿨다운만으로는 이메일 주소를 바꿔가며 요청하는 걸 막을 수 없다.
     private static final String IP_ATTEMPT_PREFIX = "email-send-ip:";
     private static final long CODE_EXPIRATION_MINUTES = 5;
     private static final long VERIFIED_EXPIRATION_MINUTES = 30;
@@ -27,17 +27,26 @@ public class EmailVerificationService {
     private static final long IP_ATTEMPT_WINDOW_MINUTES = 10;
     private static final int MAX_SENDS_PER_IP = 5;
 
+    // GET과 DEL을 원자적으로 묶어, 동시 요청(더블클릭 등)으로 인한 인증 상태 이중 소비를 막는다.
+    // KEYS[1]=verifiedKey / 반환값: 있으면 값을 반환하며 즉시 삭제, 없으면 nil
+    private static final String CHECK_AND_CONSUME_VERIFIED_SCRIPT = """
+            local value = redis.call('GET', KEYS[1])
+            if value then
+                redis.call('DEL', KEYS[1])
+            end
+            return value
+            """;
+    private static final RedisScript<String> CHECK_AND_CONSUME_VERIFIED_REDIS_SCRIPT = RedisScript
+            .of(CHECK_AND_CONSUME_VERIFIED_SCRIPT, String.class);
+
     private final EmailService emailService;
     private final RedisTemplate<String, String> redisTemplate;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    // 메일을 실제로 보내든 안 보내든(중복이라 생략하든) 호출 시점에 한 번은 반드시 거쳐야 한다.
-    // IP 제한을 여기로 분리해서, "체크만 하고 메일은 생략하는" 경로도 같은 제한을 받게 한다.
     public void admitAttempt(String clientIp) {
         checkIpNotExceeded(clientIp);
     }
 
-    // IP 체크는 호출부(admitAttempt)에서 이미 끝났다고 보고, 이메일 쿨다운 체크 + 실제 발송만 담당.
     public long issueCode(String email) {
         String cooldownKey = COOLDOWN_PREFIX + email;
         Boolean isOnCooldown = redisTemplate.hasKey(cooldownKey);
@@ -60,8 +69,6 @@ public class EmailVerificationService {
         return CODE_EXPIRATION_SECONDS;
     }
 
-    // 같은 IP가 10분 안에 5번 넘게 발송을 시도하면(이메일 주소를 바꿔가며 요청해도)
-    // 더 이상 보내지 않는다. 실제 메일 발송한도 소진, 제3자 스팸 신고를 막기 위함.
     private void checkIpNotExceeded(String clientIp) {
         String ipAttemptKey = IP_ATTEMPT_PREFIX + clientIp;
         Long attempts = redisTemplate.opsForValue().increment(ipAttemptKey);
@@ -103,13 +110,11 @@ public class EmailVerificationService {
 
     public void checkVerified(String email) {
         String verifiedKey = VERIFIED_PREFIX + email;
-        String verified = redisTemplate.opsForValue().get(verifiedKey);
+        String verified = redisTemplate.execute(CHECK_AND_CONSUME_VERIFIED_REDIS_SCRIPT, List.of(verifiedKey));
 
         if (verified == null) {
             throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
-
-        redisTemplate.delete(verifiedKey);
     }
 
     private String generateCode() {
