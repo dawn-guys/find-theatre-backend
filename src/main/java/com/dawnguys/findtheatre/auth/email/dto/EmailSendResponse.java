@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.auth.email.dto;
 
 public record EmailSendResponse(
-        long expirationSeconds
-) {
+                long expirationSeconds,
+                boolean emailExists,
+                boolean sent) {
 }

@@ -42,6 +42,10 @@ spring:
           starttls:
             enable: true
 
+  jackson:
+    mapper:
+      accept-case-insensitive-enums: true
+
   security:
     oauth2:
       client:

@@ -89,6 +89,18 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public boolean existsByEmail(String email) {
+        try {
+            return userRepository.findByEmail(EmailNormalizer.normalize(email)).isPresent();
+        } catch (DataAccessException e) {
+            // 이 체크는 UX 보조용 정보일 뿐 핵심 검증이 아니다 - 실패해도 false로 안전하게 처리.
+            // 실제 중복 차단은 signup()/resetPassword()에서 DB 유니크 제약으로 최종 보장된다.
+            log.warn("이메일 존재 여부 확인 중 DB 조회 실패, false로 처리", e);
+            return false;
+        }
+    }
+
+    @Transactional(readOnly = true)
     public UserResponse getUser(Long id) {
         User user = findUserById(id);
         return UserResponse.from(user);
