@@ -266,14 +266,30 @@ class UserServiceTest {
     // ---------- deleteUser ----------
 
     @Test
-    void 탈퇴_시_소셜로그인_계정은_비밀번호_확인_없이_바로_삭제된다() {
+    void 탈퇴_시_소셜로그인_계정은_이메일_인증_완료_후_삭제된다() {
         User user = socialUser();
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
 
         userService.deleteUser(USER_ID, new DeleteUserRequest(null));
 
+        verify(emailVerificationService).checkVerified("social@example.com");
         verify(userRepository).delete(user);
         verify(redisTemplate, never()).execute(any(RedisScript.class), anyList(), any(), any(), any());
+    }
+
+    @Test
+    void 탈퇴_시_소셜로그인_계정은_이메일_미인증이면_거부된다() {
+        User user = socialUser();
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        Mockito.doThrow(new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED))
+                .when(emailVerificationService).checkVerified("social@example.com");
+
+        BusinessException exception = catchThrowableOfType(
+                () -> userService.deleteUser(USER_ID, new DeleteUserRequest(null)),
+                BusinessException.class);
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.EMAIL_NOT_VERIFIED);
+        verify(userRepository, never()).delete(any());
     }
 
     @Test

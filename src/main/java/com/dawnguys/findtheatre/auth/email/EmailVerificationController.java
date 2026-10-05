@@ -33,10 +33,9 @@ public class EmailVerificationController {
 
         boolean emailExists = userService.existsByEmail(request.email());
 
-        // 회원가입인데 이미 가입된 이메일 / 비번재설정인데 가입 안 된 이메일 -> 메일 발송 자체를 생략
         boolean shouldSend = switch (request.purpose()) {
             case SIGNUP -> !emailExists;
-            case PASSWORD_RESET -> emailExists;
+            case PASSWORD_RESET, WITHDRAWAL -> emailExists;
         };
 
         if (!shouldSend) {
