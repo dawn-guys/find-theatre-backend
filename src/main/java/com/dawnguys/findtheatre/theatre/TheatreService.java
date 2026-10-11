@@ -3,6 +3,7 @@ package com.dawnguys.findtheatre.theatre;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.HashSet;
@@ -15,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.dawnguys.findtheatre.common.exception.BusinessException;
 import com.dawnguys.findtheatre.common.exception.ErrorCode;
 import com.dawnguys.findtheatre.external.map.GeocodingClient;
+import com.dawnguys.findtheatre.external.map.NaverLocalSearchClient;
 import com.dawnguys.findtheatre.external.map.dto.NaverGeocodeAddress;
+import com.dawnguys.findtheatre.external.map.dto.NaverLocalItem;
 import com.dawnguys.findtheatre.theatre.dto.TheatreSearchResponse;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
@@ -35,6 +38,7 @@ public class TheatreService {
 	private final PerformanceRepository performanceRepository;
 	private final GeocodingClient geocodingClient;
 	private final WishlistRepository wishlistRepository;
+	private final NaverLocalSearchClient naverLocalSearchClient;
 
 	// 보여지는 화면에 표시할 극장을 가져옴
 	@Transactional(readOnly = true)
@@ -98,8 +102,7 @@ public class TheatreService {
 		return new HashSet<>(wishlistRepository.findWishedPerformanceIds(userId, performanceIds));
 	}
 
-	// 지도 검색: 극장명/공연명/지역(시·구·군)에 매칭되는 극장을 동시에 찾아 합친 뒤 거리순 정렬.
-	// 매칭 결과가 없으면 검색어를 지역명으로 간주해 Geocoding 시도 (주소 검색 fallback).
+	//지역명 -> 극장, 공연명 -> 주소 -> 역, 랜드마크 순으로 위치 검색
 	public TheatreSearchResponse searchTheatres(String keyword, Double lat, Double lng) {
 		validateCoordinate(lat, lng);
 
@@ -134,26 +137,53 @@ public class TheatreService {
 		}
 
 			if (mergedIds.isEmpty()) {
-				List<NaverGeocodeAddress> addresses;
-				try {
-					addresses = geocodingClient.geocode(keyword);
-				} catch (Exception e) {
-					log.warn("Geocoding 실패: keyword={}", keyword, e);
-					throw new BusinessException(ErrorCode.GEOCODING_FAILED);
-				}
-				if (!addresses.isEmpty()) {
-					NaverGeocodeAddress first = addresses.get(0);
-					Double geoLat = Double.parseDouble(first.getY());
-					Double geoLng = Double.parseDouble(first.getX());
-					return TheatreSearchResponse.location(geoLat, geoLng);
-				}
-				return TheatreSearchResponse.theatres(List.of());
+				return resolveLocation(keyword)
+					.map(point -> TheatreSearchResponse.location(point.lat(), point.lng()))
+					.orElseGet(() -> TheatreSearchResponse.theatres(List.of()));
 			}
 
 			List<Theatre> sorted = theatreRepository.findByIdInOrderByDistance(new ArrayList<>(mergedIds), lat, lng);
 
 			return TheatreSearchResponse.theatres(buildMapResponses(sorted));
 	}
+
+	private Optional<GeoPoint> resolveLocation(String keyword) {
+		try {
+			List<NaverGeocodeAddress> addresses = geocodingClient.geocode(keyword);
+			if(!addresses.isEmpty()) {
+				NaverGeocodeAddress first = addresses.get(0);
+				return Optional.of(new GeoPoint(Double.parseDouble(first.getY()), Double.parseDouble(first.getX())));
+			}
+			return pickPlace(naverLocalSearchClient.search(keyword));
+		} catch (Exception e) {
+			log.warn("위치 검색 실패: keyword={}", keyword, e);
+			throw new BusinessException(ErrorCode.GEOCODING_FAILED);
+		}
+	}
+
+	private static final List<String> PLACE_CATEGORIES = List.of(
+		"교통,운수", "공공,사회기관", "문화,예술", "쇼핑,유통>쇼핑복합시설");
+
+	private boolean isPlaceCategory(String category) {
+		return category != null && PLACE_CATEGORIES.stream().anyMatch(category::startsWith);
+	}
+
+	private Optional<GeoPoint> pickPlace(List<NaverLocalItem> items) {
+		return items.stream()
+			.filter(item -> isPlaceCategory(item.getCategory()))
+			.filter(item -> item.getMapx() != null && item.getMapy() != null)
+			.findFirst()
+			.map(item -> new GeoPoint(toDegrees(item.getMapy()), toDegrees(item.getMapx())));
+	}
+
+	
+
+	private double toDegrees(String value) {
+		double v = Double.parseDouble(value);
+		return Math.abs(v) > 180 ? v / 10_000_000.0 : v;
+	}
+
+	private record GeoPoint(double lat, double lng) {}
 
 	// 좌표 관련 에러코드
 	private void validateCoordinate(Double lat, Double lng) {
