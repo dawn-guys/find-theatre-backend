@@ -96,6 +96,12 @@ naver-map:
   client-id: ${NAVER_MAP_CLIENT_ID:}
   client-secret: ${NAVER_MAP_CLIENT_SECRET:}
 
+naver-api-hub:
+  base-url: https://naverapihub.apigw.ntruss.com
+  client-id: ${NAVER_API_HUB_CLIENT_ID:}
+  client-secret: ${NAVER_API_HUB_CLIENT_SECRET:}
+
+
 holiday-api:
   base-url: https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService
   service-key: ${HOLIDAY_API_KEY:}
@@ -172,7 +178,3 @@ app:
   oauth2:
     redirect-uri: ${APP_OAUTH2_REDIRECT_URI:http://localhost:3000/oauth/callback}
 
-naver-api-hub:
-  base-url: https://naverapihub.apigw.ntruss.com
-  client-id: ${NAVER_API_HUB_CLIENT_ID:}
-  client-secret: ${NAVER_API_HUB_CLIENT_SECRET:}
