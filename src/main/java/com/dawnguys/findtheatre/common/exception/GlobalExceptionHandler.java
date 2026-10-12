@@ -6,6 +6,7 @@ import org.springframework.beans.ConversionNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -30,8 +31,17 @@ public class GlobalExceptionHandler {
                 ErrorCode errorCode = e.getErrorCode();
                 ProblemDetail problemDetail = buildProblemDetail(
                                 errorCode.getStatus(), errorCode.getCode(), errorCode.getTitle(),
-                                errorCode.getMessage(), request);
-                return ResponseEntity.status(errorCode.getStatus()).body(problemDetail);
+                                e.getMessage(), request);
+                e.getExtensions().forEach(problemDetail::setProperty);
+
+                ResponseEntity.BodyBuilder response = ResponseEntity.status(errorCode.getStatus());
+                Object retryAfterSeconds = e.getExtensions().get("retryAfterSeconds");
+                if (retryAfterSeconds != null) {
+                        // RFC 9457 body뿐 아니라 표준 Retry-After 헤더도 같이 내려줘서,
+                        // 이 헤더를 자동으로 해석하는 클라이언트/게이트웨이도 지원한다.
+                        response.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+                }
+                return response.body(problemDetail);
         }
 
         @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -97,7 +107,7 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.badRequest().body(problemDetail);
         }
 
-        // 요청 본문(JSON)이 문법적으로 깨져 있거나, 파싱할 수 없는 형식일 때 발생한다.
+        // 요청 본문(JSON)이 문법적으로 깨져있거나, 파싱할 수 없는 형식일 때 발생한다.
         @ExceptionHandler(HttpMessageNotReadableException.class)
         public ResponseEntity<ProblemDetail> handleMessageNotReadableException(HttpMessageNotReadableException e,
                         HttpServletRequest request) {
@@ -150,14 +160,6 @@ public class GlobalExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).body(problemDetail);
         }
 
-        // 필수 요청 파라미터가 빠졌을 때 발생한다. 클라이언트 요청 오류이므로 400으로 응답한다.
-        @ExceptionHandler(MissingServletRequestParameterException.class)
-        public ResponseEntity<ProblemDetail> handleMissingParameterException(MissingServletRequestParameterException e, HttpServletRequest request) {
-                log.warn("필수 파라미터 누락: {}", e.getMessage());
-                ProblemDetail problemDetail = buildProblemDetail(HttpStatus.BAD_REQUEST, "missing-parameter", "Missing Parameter", "필수 파라미터가 누락되었습니다: " + e.getParameterName(), request);
-        return ResponseEntity.badRequest().body(problemDetail);
-        }
-
         // 위 핸들러들이 예상하지 못한, 완전히 새로운 예외에 대한 최후의 안전망.
         // 클라이언트에게는 내부 구현을 드러내지 않는 일반 메시지만 응답하고,
         // 실제 원인은 서버 로그에 남겨 추적할 수 있게 한다.
@@ -168,6 +170,16 @@ public class GlobalExceptionHandler {
                                 HttpStatus.INTERNAL_SERVER_ERROR, "internal-server-error", "Internal Server Error",
                                 "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.", request);
                 return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problemDetail);
+        }
+
+        // 필수 요청 파라미터가 빠졌을 때 발생한다. 클라이언트 요청 오류이므로 400으로 응답한다.
+        @ExceptionHandler(MissingServletRequestParameterException.class)
+        public ResponseEntity<ProblemDetail> handleMissingParameterException(MissingServletRequestParameterException e,
+                        HttpServletRequest request) {
+                log.warn("필수 파라미터 누락: {}", e.getMessage());
+                ProblemDetail problemDetail = buildProblemDetail(HttpStatus.BAD_REQUEST, "missing-parameter",
+                                "Missing Parameter", "필수 파라미터가 누락되었습니다: " + e.getParameterName(), request);
+                return ResponseEntity.badRequest().body(problemDetail);
         }
 
         // RFC 9457(Problem Details for HTTP APIs) 형식으로 응답 본문을 만든다.
