@@ -1,6 +1,6 @@
 # 네이버 지도(NCP Maps) API 연동 가이드
 
-지도 검색 기능은 네이버 클라우드 플랫폼(NCP)의 Maps API를 사용합니다. 인증 정보(Client ID/Secret)는 `.gitignore` 대상인 프로젝트 루트 `.env`(서버는 서버 환경 파일)에만 넣고, 이 문서나 코드 저장소에는 절대 직접 적지 않습니다.
+지도 검색 기능은 네이버 클라우드 플랫폼(NCP)의 Maps API를 사용합니다. 인증 정보(Client ID/Secret)는 `.gitignore` 대상인 `application-local.yml`에만 넣고, 이 문서나 코드 저장소에는 절대 직접 적지 않습니다.
 
 ## 1. NCP에서 API 인증 정보 발급받기
 
@@ -15,16 +15,16 @@
 
 ## 2. 로컬 환경설정에 추가하기
 
-프로젝트 루트 `.env`의 아래 두 변수에 1번에서 발급받은 값을 넣습니다. (`.env`가 없다면 `cp .env.example .env`)
+`src/main/resources/application-local.yml`에 아래 항목을 추가합니다. (`application.yml`에는 `base-url`만 있고, 키 값은 여기에 넣습니다.)
 
-```properties
-NAVER_MAP_CLIENT_ID=발급받은_Client_ID
-NAVER_MAP_CLIENT_SECRET=발급받은_Client_Secret
+```yaml
+naver-map:
+  client-id: ""
+  client-secret: ""
 ```
 
-- 값을 따옴표로 감싸지 않습니다.
-- `application.yml`이 이 변수를 `naver-map.client-id`, `naver-map.client-secret`으로 연결하고, `base-url`(`https://maps.apigw.ntruss.com`)도 이미 설정돼 있어 별도로 추가하지 않아도 됩니다.
-- 값이 비어 있어도 앱은 뜨지만, 지도 API 호출 시 인증 오류가 납니다.
+- `client-id`, `client-secret` 자리에 1번에서 발급받은 값을 넣으세요.
+- `base-url`은 `application.yml`에 이미 `https://maps.apigw.ntruss.com`으로 설정되어 있어 별도로 추가하지 않아도 됩니다.
 
 ## 3. 설정 확인
 
@@ -34,5 +34,5 @@ NAVER_MAP_CLIENT_SECRET=발급받은_Client_Secret
 
 ## 참고
 
-- `client-id`, `client-secret`은 민감 정보이므로 이 문서, 코드, PR 어디에도 실제 값을 적지 않습니다. 팀 Notion 또는 단톡방에서 확인하세요.
-- 로컬 전체 설정은 [`local-setup-guide.md`](./docker/local-setup-guide.md), 변수 목록은 [`configuration.md`](./docker/configuration.md) 참고
+- `client-id`, `client-secret`은 민감 정보이므로 이 문서, 코드, PR 어디에도 실제 값을 적지 않습니다. 팀 디코방에서 자료공유 채널에서 확인하세요.
+- 로컬 전체 설정 예시는 [`local-setup-guide.md`](./local-setup-guide.md) 참고
