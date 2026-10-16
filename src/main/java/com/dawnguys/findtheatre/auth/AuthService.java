@@ -116,12 +116,12 @@ public class AuthService {
         String value = redisTemplate.opsForValue().getAndDelete(OAUTH_CODE_PREFIX + code);
 
         if (value == null || verifier == null) {
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
         }
 
         String[] parts = value.split(":", 2);
         if (parts.length != 2 || !constantTimeEquals(parts[1], toCodeChallenge(verifier))) {
-            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(ErrorCode.INVALID_OAUTH_CODE);
         }
 
         Long id = Long.valueOf(parts[0]);

@@ -193,7 +193,7 @@ class AuthServiceTest {
                 () -> authService.exchangeOAuthCode("abc", "wrong-verifier"),
                 BusinessException.class);
 
-        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_OAUTH_CODE);
     }
 
     @Test
@@ -204,7 +204,7 @@ class AuthServiceTest {
                 () -> authService.exchangeOAuthCode("abc", null),
                 BusinessException.class);
 
-        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_OAUTH_CODE);
     }
 
     @Test
@@ -215,7 +215,7 @@ class AuthServiceTest {
                 () -> authService.exchangeOAuthCode("expired", VERIFIER),
                 BusinessException.class);
 
-        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_OAUTH_CODE);
     }
 
     // ---------- refresh / logout ----------
