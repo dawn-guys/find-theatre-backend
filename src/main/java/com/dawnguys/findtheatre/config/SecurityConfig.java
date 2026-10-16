@@ -8,6 +8,7 @@ import com.dawnguys.findtheatre.auth.JwtTokenProvider;
 import com.dawnguys.findtheatre.auth.oauth.CustomOAuth2UserService;
 import com.dawnguys.findtheatre.auth.oauth.OAuth2LoginFailureHandler;
 import com.dawnguys.findtheatre.auth.oauth.OAuth2LoginSuccessHandler;
+import com.dawnguys.findtheatre.auth.oauth.PkceAuthorizationRequestResolver;
 import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -121,7 +122,7 @@ public class SecurityConfig {
                                         String prompt = "kakao".equals(registrationId) ? "login" : "select_account";
                                         builder.additionalParameters(params -> params.put("prompt", prompt));
                                 }));
-                return resolver;
+                return new PkceAuthorizationRequestResolver(resolver);
         }
 
         @Bean
