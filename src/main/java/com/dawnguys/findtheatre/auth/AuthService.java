@@ -10,7 +10,9 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,37 +96,31 @@ public class AuthService {
     /**
      * OAuth2 로그인 성공 후, 프론트엔드로 리다이렉트할 때 URL에 실어 보낼 1회용 code를 발급한다.
      *
-     * 보안: code만으로는 교환이 안 되도록 verifier를 함께 발급한다. code는 URL에 노출되지만
-     * (브라우저 히스토리/프록시 로그/Referer로 샐 수 있음), verifier는 HttpOnly 쿠키로만
-     * 전달되므로 code만 탈취한 제3자는 토큰을 받아갈 수 없다(PKCE와 동일한 아이디어).
+     * 보안(PKCE): 프론트가 로그인 시작 시 만든 code_verifier의 SHA-256 해시(code_challenge)를 code에
+     * 묶어 둔다.
+     * code는 URL에 노출되지만 verifier는 프론트 서버(자기 도메인 HttpOnly 쿠키)에만 있으므로,
+     * code만 탈취한 제3자는 토큰을 받아갈 수 없다.
      */
-    public OAuthCodeIssueResult issueOAuthCode(Long userId) {
+    public String issueOAuthCode(Long userId, String codeChallenge) {
         String code = UUID.randomUUID().toString();
-        String verifier = UUID.randomUUID().toString();
-        String key = OAUTH_CODE_PREFIX + code;
-        String value = userId + ":" + verifier;
-        redisTemplate.opsForValue().set(key, value, OAUTH_CODE_EXPIRATION);
-        return new OAuthCodeIssueResult(code, verifier);
+        redisTemplate.opsForValue().set(OAUTH_CODE_PREFIX + code, userId + ":" + codeChallenge,
+                OAUTH_CODE_EXPIRATION);
+        return code;
     }
 
     /**
-     * code와 verifier가 모두 일치해야 토큰을 발급한다. 둘 중 하나라도 틀리거나,
-     * 만료/이미 사용된 code면 거부한다.
-     *
-     * 보안: get과 delete를 각각 호출하면 그 사이의 짧은 틈에 동시에 들어온 두 요청이
-     * 둘 다 값을 읽어가는 TOCTOU 레이스 컨디션이 생길 수 있다(같은 code가 2번 소비됨).
-     * Redis의 GETDEL(원자적 조회+삭제)에 대응하는 getAndDelete()로 이를 막는다.
+     * code가 유효하고 verifier의 해시가 발급 시 저장된 challenge와 일치해야 토큰을 발급한다.
+     * getAndDelete로 조회+삭제를 원자적으로 처리해, 같은 code가 두 번 소비되는 레이스를 막는다.
      */
     public TokenResponse exchangeOAuthCode(String code, String verifier) {
-        String key = OAUTH_CODE_PREFIX + code;
-        String value = redisTemplate.opsForValue().getAndDelete(key);
+        String value = redisTemplate.opsForValue().getAndDelete(OAUTH_CODE_PREFIX + code);
 
         if (value == null || verifier == null) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
         String[] parts = value.split(":", 2);
-        if (parts.length != 2 || !constantTimeEquals(parts[1], verifier)) {
+        if (parts.length != 2 || !constantTimeEquals(parts[1], toCodeChallenge(verifier))) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
 
@@ -133,14 +129,22 @@ public class AuthService {
         return issueTokens(id);
     }
 
+    // RFC 7636 S256: BASE64URL(SHA256(verifier)), 패딩 없음
+    static String toCodeChallenge(String verifier) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256을 사용할 수 없습니다.", e);
+        }
+    }
+
     // 타이밍 공격 방지를 위한 상수 시간 문자열 비교
     private boolean constantTimeEquals(String a, String b) {
         return MessageDigest.isEqual(
                 a.getBytes(StandardCharsets.UTF_8),
                 b.getBytes(StandardCharsets.UTF_8));
-    }
-
-    public record OAuthCodeIssueResult(String code, String verifier) {
     }
 
     private void markLoggedInNow(Long userId) {

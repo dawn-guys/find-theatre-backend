@@ -4,19 +4,15 @@ import com.dawnguys.findtheatre.auth.dto.LoginRequest;
 import com.dawnguys.findtheatre.auth.dto.OAuthExchangeRequest;
 import com.dawnguys.findtheatre.auth.dto.RefreshTokenRequest;
 import com.dawnguys.findtheatre.auth.dto.TokenResponse;
-import com.dawnguys.findtheatre.auth.oauth.OAuth2LoginSuccessHandler;
 import com.dawnguys.findtheatre.config.SwaggerConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,22 +52,10 @@ public class AuthController {
 		return ResponseEntity.noContent().build();
 	}
 
-	@Operation(summary = "소셜 로그인 코드교환", description = "소셜 로그인 성공 후 발급된 1회용 코드를 실제 토큰으로 교환한다.")
+	@Operation(summary = "소셜 로그인 코드교환", description = "소셜 로그인 성공 후 발급된 1회용 코드를 실제 토큰으로 교환한다. "
+			+ "로그인 시작 때 보낸 code_challenge의 원본(code_verifier)을 함께 보내야 한다.")
 	@PostMapping("/oauth/exchange")
-	public ResponseEntity<TokenResponse> exchangeOAuthCode(
-			@RequestBody OAuthExchangeRequest request,
-			@CookieValue(value = OAuth2LoginSuccessHandler.OAUTH_CODE_VERIFIER_COOKIE, required = false) String verifier,
-			HttpServletResponse response) {
-		TokenResponse tokenResponse = authService.exchangeOAuthCode(request.code(), verifier);
-
-		// 1회용 verifier 쿠키는 사용 후 즉시 만료시켜 브라우저에 남지 않게 한다.
-		Cookie expiredCookie = new Cookie(OAuth2LoginSuccessHandler.OAUTH_CODE_VERIFIER_COOKIE, "");
-		expiredCookie.setHttpOnly(true);
-		expiredCookie.setSecure(true);
-		expiredCookie.setPath("/");
-		expiredCookie.setMaxAge(0);
-		response.addCookie(expiredCookie);
-
-		return ResponseEntity.ok(tokenResponse);
+	public ResponseEntity<TokenResponse> exchangeOAuthCode(@Valid @RequestBody OAuthExchangeRequest request) {
+		return ResponseEntity.ok(authService.exchangeOAuthCode(request.code(), request.verifier()));
 	}
 }

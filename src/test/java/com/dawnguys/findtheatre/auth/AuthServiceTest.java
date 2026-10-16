@@ -156,30 +156,38 @@ class AuthServiceTest {
 
     // ---------- issueOAuthCode / exchangeOAuthCode ----------
 
-    @Test
-    void OAuth_코드_발급시_code와_verifier가_다르게_발급된다() {
-        AuthService.OAuthCodeIssueResult result = authService.issueOAuthCode(USER_ID);
+    private static final String VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    // RFC 7636 부록 B의 예시 쌍
+    private static final String CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
-        assertThat(result.code()).isNotBlank();
-        assertThat(result.verifier()).isNotBlank();
-        assertThat(result.code()).isNotEqualTo(result.verifier());
-        verify(valueOperations).set(contains("oauth-code:"), contains(result.verifier()), eq(Duration.ofSeconds(60)));
+    @Test
+    void OAuth_코드_발급시_challenge가_code에_묶여_저장된다() {
+        String code = authService.issueOAuthCode(USER_ID, CHALLENGE);
+
+        assertThat(code).isNotBlank();
+        verify(valueOperations).set(eq("oauth-code:" + code), eq(USER_ID + ":" + CHALLENGE),
+                eq(Duration.ofSeconds(60)));
     }
 
     @Test
-    void OAuth_코드교환_verifier가_일치하면_토큰이_발급된다() {
-        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+    void OAuth_코드교환_verifier_해시가_challenge와_일치하면_토큰이_발급된다() {
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":" + CHALLENGE);
         when(jwtTokenProvider.createAccessToken(USER_ID)).thenReturn("access");
         when(jwtTokenProvider.createRefreshToken(USER_ID)).thenReturn("refresh");
 
-        TokenResponse response = authService.exchangeOAuthCode("abc", "correct-verifier");
+        TokenResponse response = authService.exchangeOAuthCode("abc", VERIFIER);
 
         assertThat(response.accessToken()).isEqualTo("access");
     }
 
     @Test
+    void S256_변환은_RFC7636_예시와_일치한다() {
+        assertThat(AuthService.toCodeChallenge(VERIFIER)).isEqualTo(CHALLENGE);
+    }
+
+    @Test
     void OAuth_코드교환_verifier가_틀리면_거부된다() {
-        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":" + CHALLENGE);
 
         BusinessException exception = catchThrowableOfType(
                 () -> authService.exchangeOAuthCode("abc", "wrong-verifier"),
@@ -190,7 +198,7 @@ class AuthServiceTest {
 
     @Test
     void OAuth_코드교환_verifier가_없으면_거부된다() {
-        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":correct-verifier");
+        when(valueOperations.getAndDelete("oauth-code:abc")).thenReturn(USER_ID + ":" + CHALLENGE);
 
         BusinessException exception = catchThrowableOfType(
                 () -> authService.exchangeOAuthCode("abc", null),
@@ -204,7 +212,7 @@ class AuthServiceTest {
         when(valueOperations.getAndDelete("oauth-code:expired")).thenReturn(null);
 
         BusinessException exception = catchThrowableOfType(
-                () -> authService.exchangeOAuthCode("expired", "any-verifier"),
+                () -> authService.exchangeOAuthCode("expired", VERIFIER),
                 BusinessException.class);
 
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_REFRESH_TOKEN);
