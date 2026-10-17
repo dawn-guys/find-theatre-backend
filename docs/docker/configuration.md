@@ -68,6 +68,8 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | `HEALTHCHECK_BACKUP_URL` | 예 | 선택 | 없음 | 백업 결과 신호 주소(Healthchecks.io의 ping URL). 비어 있으면 신호를 보내지 않는다. 주소를 아는 사람은 누구나 신호를 보낼 수 있어 비밀로 다룬다 |
 | `HEALTHCHECK_SYNC_URL` | 예 | 선택 | 없음 | 동기화 결과 신호 주소. `deploy/sync-check.sh`가 쓴다 |
 | `HEALTH_AUTH_HASH` | 예 | 서버 필수 | 없음 | 감시 계정 비밀번호의 bcrypt 해시. **이 값만 작은따옴표로 감싼다**(아래 작성 규칙의 예외). 원문 비밀번호는 감시 서비스와 팀 비밀번호 관리 도구에만 두고 서버에는 해시만 둔다. 만드는 법은 가이드의 '감시 계정' |
+| `SWAGGER_AUTH_USER` | 아니오 | 서버 필수 | 없음 | 외부에서 API 문서(Swagger UI, `/v3/api-docs`)를 볼 문서 전용 계정 이름. 팀원이 함께 쓴다. Caddy가 Basic 인증에 쓴다. 없으면 Compose가 실행을 멈춘다 |
+| `SWAGGER_AUTH_HASH` | 예 | 서버 필수 | 없음 | 문서 계정 비밀번호의 bcrypt 해시. `HEALTH_AUTH_HASH`처럼 **작은따옴표로 감싼다**. 원문 비밀번호는 팀 비밀번호 관리 도구에만 둔다. 만드는 법은 가이드의 'API 문서 계정' |
 
 아래 값은 서버 구성(컨테이너 이름·네트워크)에 따라 정해지므로 `docker-compose.server.yml`에 커밋돼 있고, 환경 파일에 같은 이름이 있어도 이 값이 우선한다. 서버 환경 파일에는 넣지 않는다.
 
@@ -103,7 +105,7 @@ Spring(`.properties` 형식)과 Docker Compose가 같은 파일을 읽으므로 
 - 값을 따옴표로 감싸지 않는다(Spring은 따옴표를 값의 일부로 읽는다).
 - 값에 `$`를 쓰지 않는다(Compose가 변수로 치환한다).
 - 값에 공백과 `#`을 쓰지 않는다(Compose는 공백 뒤 `#`을 주석으로 본다). 비밀번호는 영문·숫자·`-`·`_`로 만든다.
-- **예외(서버 환경 파일의 `HEALTH_AUTH_HASH` 하나):** bcrypt 해시는 `$`를 포함해 피할 수 없으므로 작은따옴표로 감싼다(`HEALTH_AUTH_HASH='$2a$14$...'`). Compose는 작은따옴표 안을 치환하지 않고 그대로 읽는다. 이 값은 Caddy만 쓰고 Spring은 쓰지 않는다. 격리 환경에서 Caddy 컨테이너 안의 값이 원본 해시와 같은 것을 확인했다.
+- **예외(서버 환경 파일의 `HEALTH_AUTH_HASH`, `SWAGGER_AUTH_HASH` 둘):** bcrypt 해시는 `$`를 포함해 피할 수 없으므로 작은따옴표로 감싼다(`HEALTH_AUTH_HASH='$2a$14$...'`). Compose는 작은따옴표 안을 치환하지 않고 그대로 읽는다. 이 값은 Caddy만 쓰고 Spring은 쓰지 않는다. 격리 환경에서 Caddy 컨테이너 안의 값이 원본 해시와 같은 것을 확인했다.
 
 ## 트러블슈팅
 

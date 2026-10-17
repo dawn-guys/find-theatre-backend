@@ -11,6 +11,8 @@
 
 `SecurityConfig`에서 `/swagger-ui/**`, `/v3/api-docs/**` 는 인증 없이 열어뒀습니다. 그 외 API는 `anyRequest().authenticated()`라 JWT 인증이 붙기 전까지는 Swagger UI에서 호출해도 403이 날 수 있습니다 — 정상입니다.
 
+**서버(개발·운영)에서 볼 때**: `https://<서버 도메인>/swagger-ui.html`로 엽니다. 서버에서는 앞단의 Caddy가 API 문서를 팀 전용 계정으로 막아 두었기 때문에, 브라우저에 아이디·비밀번호 입력 창이 뜹니다. 계정은 팀 비밀번호 관리 도구에 있습니다. 이 계정은 문서를 여는 데만 쓰고, Swagger UI에서 API를 호출할 때의 로그인(JWT)과는 별개입니다. 자세한 내용은 [서버 배포 가이드](docker/server-deploy-guide.md)의 'API 문서 계정'을 보세요.
+
 ## 도메인 그룹
 
 Swagger UI 우측 상단 드롭다운에서 그룹을 골라서 보면 됩니다. 그룹은 사용 흐름별로 나뉘어 있고, `SwaggerGroupConfig`에 등록되어 있습니다.

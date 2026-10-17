@@ -19,6 +19,7 @@
 | 예약 작업 | `/etc/cron.d/findtheatre` (백업). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
 | 지표·신호 | 지표 수집 프로그램 `findtheatre-alloy`가 60초마다 Grafana Cloud로 보낸다("12."). 백업·동기화 결과는 Healthchecks.io로 신호를 보낸다("13.") |
 | 상태 확인 | `https://<도메인>/actuator/health` (외부에서는 감시 계정 필요, "11. 감시 계정과 Caddy 설정"). 앱 안에서는 인증 없이 `http://localhost:8080/actuator/health` |
+| API 문서 | `https://<도메인>/swagger-ui.html` (외부에서는 문서 계정 필요, "11. 감시 계정과 Caddy 설정"의 'API 문서 계정') |
 
 **환경별 차이**
 
@@ -89,7 +90,7 @@ sudo deploy/deploy.sh
 
   ```bash
   tail -1 /var/log/findtheatre/deploy.log
-  curl -s -o /dev/null -w '%{http_code}\n' https://showmoa-dev.duckdns.org/v3/api-docs   # 서버 밖(내 PC)에서, 200
+  curl -s -o /dev/null -w '%{http_code}\n' https://showmoa-dev.duckdns.org/api/performances/areas   # 서버 밖(내 PC)에서, 200
   ```
 
 **`deploy.log` 결과**
@@ -374,8 +375,8 @@ sudo awk -F= '/^[A-Z]/ {print $1, length($2)}' /etc/findtheatre/app.env   # 키 
 sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 ```
 
-- 작성 규칙: 따옴표·`$`·공백을 쓰지 않는다. 예외는 `HEALTH_AUTH_HASH` 하나로, 작은따옴표로 감싼다("11."). CORS 주소 끝에 `/`를 붙이지 않는다(브라우저의 `Origin`에는 없다).
-- 앱만 다시 만들므로 수십 초 멈춘다. 1분쯤 뒤 서버 밖에서 `/v3/api-docs`가 200인지 보고, 바꾼 기능을 직접 확인한다.
+- 작성 규칙: 따옴표·`$`·공백을 쓰지 않는다. 예외는 `HEALTH_AUTH_HASH`·`SWAGGER_AUTH_HASH` 둘로, 작은따옴표로 감싼다("11."). CORS 주소 끝에 `/`를 붙이지 않는다(브라우저의 `Origin`에는 없다).
+- 앱만 다시 만들므로 수십 초 멈춘다. 1분쯤 뒤 서버 밖에서 `/api/performances/areas`가 200인지 보고, 바꾼 기능을 직접 확인한다.
 - `APP_DOMAIN`을 바꿨다면 `app` 대신 `caddy`도 다시 만들어야 하고 인증서를 새로 받는다.
 - 확인이 끝나면 백업 파일을 지운다(비밀값이 들어 있다).
 
@@ -395,7 +396,7 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
    ```
 
 2. 읽기 전용 배포 키를 만들어 GitHub 저장소에 등록하고 `/opt/findtheatre/repo`에 clone한다(배포 키가 조직 정책으로 막혀 있으면 조직 admin에게 요청). 이 경로에 `.env`를 만들지 않는다.
-3. 환경 파일 `/etc/findtheatre/app.env`를 만든다(root, `600`). `configuration.md`의 변수를 모두 넣는다. DB·Valkey 비밀번호와 JWT 비밀키는 서버에서 `openssl rand -hex 32`로 만들어 바로 파일에 쓴다. 메일 앱 비밀번호는 서버용으로 새로 발급한다. 감시 계정(`HEALTH_AUTH_USER`, `HEALTH_AUTH_HASH`)은 "11. 감시 계정과 Caddy 설정"대로 만든다. 없으면 Compose가 실행되지 않는다.
+3. 환경 파일 `/etc/findtheatre/app.env`를 만든다(root, `600`). `configuration.md`의 변수를 모두 넣는다. DB·Valkey 비밀번호와 JWT 비밀키는 서버에서 `openssl rand -hex 32`로 만들어 바로 파일에 쓴다. 메일 앱 비밀번호는 서버용으로 새로 발급한다. 감시 계정(`HEALTH_AUTH_USER`, `HEALTH_AUTH_HASH`)과 API 문서 계정(`SWAGGER_AUTH_USER`, `SWAGGER_AUTH_HASH`)은 "11. 감시 계정과 Caddy 설정"대로 만든다. 없으면 Compose가 실행되지 않는다.
 4. DB·캐시만 먼저 띄우고 스키마를 적용한다. **`000_schema.sql` 다음에 `docs/sql/`의 번호 SQL을 번호 순서대로 모두 적용한다**(지금은 `001_wishlist_indexes.sql`까지). 적용 방법은 "3. 스키마 변경이 있는 배포"의 4번과 같다. `../sql/README.md` 적용 기록에 남긴다.
 
    ```bash
@@ -420,7 +421,8 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 
 **확인**
 
-- [ ] 서버 밖에서 `https://<도메인>/v3/api-docs`가 200이고, `http://`는 `https://`로 넘어간다.
+- [ ] 서버 밖에서 `https://<도메인>/api/performances/areas`가 200이고, `http://`는 `https://`로 넘어간다.
+- [ ] 서버 밖에서 `https://<도메인>/v3/api-docs`가 계정 없이는 401, 문서 계정으로는 200이다.
 - [ ] 서버 밖에서 `<IP>:8080`, `:5432`, `:6379` 접속이 실패한다.
 - [ ] 앱 시작 로그에 활성 프로필(`dev`/`prod`)과 `KOPIS 키 확인 완료`가 있다.
 - [ ] 다음 날 `/var/backups/findtheatre/`에 백업이 생기고, 다음 동기화가 `완료`로 끝난다.
@@ -486,15 +488,31 @@ git diff --name-only HEAD origin/main -- 'docs/sql/[0-9]*.sql'   # 비어 있어
    sudo deploy/apply-caddy.sh
    ```
 
-   `apply-caddy.sh`는 새 설정을 먼저 검사하고(실패하면 실행 중인 Caddy는 그대로), 통과하면 Caddy를 다시 만든 뒤 외부 응답을 확인한다: 상태 확인 무인증 401, `/actuator`·다른 Actuator 경로·health 하위 경로·지표 404, API 문서 200. Caddy를 다시 만드는 몇 초 동안 외부 연결이 끊긴다.
-   - **보호 규칙(401·404)이 하나라도 다르면 Caddy를 멈춰 외부 연결을 막는다.** 상태 확인이나 지표가 공개된 채로 두지 않기 위해서다. 설정을 고쳐 다시 실행하거나, 아래 "Caddy 설정이 바뀐 커밋 배포"의 이전 커밋으로 저장소를 되돌린 뒤 다시 실행한다.
-   - API 문서만 200이 아니면 앱 쪽 문제일 수 있어 경고만 한다.
+   `apply-caddy.sh`는 새 설정을 먼저 검사하고(실패하면 실행 중인 Caddy는 그대로), 통과하면 Caddy를 다시 만든 뒤 외부 응답을 확인한다: 상태 확인 무인증 401, `/actuator`·다른 Actuator 경로·health 하위 경로·지표 404, API 문서 무인증 401, 경로에 `;`가 있는 요청 400, 공개 API(`/api/performances/areas`) 200. Caddy를 다시 만드는 몇 초 동안 외부 연결이 끊긴다.
+   - **보호 규칙(401·404·400)이 하나라도 다르면 Caddy를 멈춰 외부 연결을 막는다.** 상태 확인·지표·API 문서가 공개된 채로 두지 않기 위해서다. 설정을 고쳐 다시 실행하거나, "2. 평소 배포"의 "Caddy 설정이 바뀐 커밋 배포"대로 저장소를 이전 커밋으로 되돌린 뒤 다시 실행한다.
+   - 공개 API만 200이 아니면 앱 쪽 문제일 수 있어 경고만 한다.
 
 5. 감시 계정으로 확인한다. 비밀번호는 명령줄에 쓰지 않고, 입력 요청이 나오면 넣는다(셸 기록과 프로세스 목록에 남지 않게).
 
    ```bash
    curl -u monitor https://<도메인>/actuator/health    # → {"status":"UP"}
    ```
+
+**API 문서 계정**
+
+팀원이 서버의 API 문서(`https://<도메인>/swagger-ui.html`, `/v3/api-docs`)를 볼 때 쓰는 계정이다. 감시 계정과 따로 두어, 팀원에게 비밀번호를 나눠 주거나 바꿔도 외부 감시에는 영향이 없다. 계정이 없거나 틀리면 401이다. 브라우저로 열면 아이디·비밀번호 입력 창이 나온다. 로컬(`localhost:8080`)에는 Caddy가 없어 그대로 열린다.
+
+- 만들기·바꾸기는 위 "계정 만들기·바꾸기"와 같다. 3번에서 넣는 값만 다르다. 원문 비밀번호는 팀 비밀번호 관리 도구에만 둔다.
+
+  ```
+  SWAGGER_AUTH_USER=<문서 계정 이름>
+  SWAGGER_AUTH_HASH='$2a$14$...'
+  ```
+
+- 확인: `curl -u <문서 계정 이름> -o /dev/null -w '%{http_code}\n' https://<도메인>/v3/api-docs` → 200
+- 바꾼 뒤에는 팀원에게 비밀번호를 받을 곳(팀 비밀번호 관리 도구)을 알린다. 브라우저가 이전 비밀번호를 기억하고 있으면 401이 계속 나오므로, 창을 모두 닫거나 시크릿 창으로 다시 연다.
+
+**API 문서 계정을 처음 들이는 배포**: 이 계정이 생긴 커밋부터는 환경 파일에 `SWAGGER_AUTH_USER`·`SWAGGER_AUTH_HASH`가 없으면 Compose가 실행을 멈춘다(`deploy.sh`도 `apply-caddy.sh`도 동작하지 않는다). 그래서 **커밋을 받기 전에** 환경 파일에 값을 먼저 넣고, "2. 평소 배포"의 "Caddy 설정이 바뀐 커밋 배포"대로 배포한다. 값을 넣을 때는 "8. 환경 파일 값 바꾸기"의 앞 세 줄(백업, 편집, 키 이름·길이 확인)만 하고 앱은 다시 만들지 않는다. 이 값은 Caddy만 읽고, 배포 전의 Caddy는 읽지 않으므로 넣어 두기만 해서는 영향이 없다.
 
 **상태 확인이 DOWN을 알리기까지 걸리는 시간**: DB가 멈추면 약 30초, Valkey가 멈추면 약 60초 뒤에 503 `DOWN`이 나온다(연결 대기 한도). 감시 서비스는 시간 초과도 실패로 보므로 알림은 온다. 더 빨리 알리려면 앱의 연결 대기 한도를 줄여야 하는데, 평소 요청에도 영향을 주므로 따로 정한다.
 

@@ -226,7 +226,7 @@ open_external() {
 	compose up -d --no-build caddy
 	domain="$(compose exec -T caddy printenv APP_DOMAIN)" || domain=""
 	for _ in $(seq 1 30); do
-		code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/v3/api-docs")" || true
+		code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain$PUBLIC_CHECK_PATH")" || true
 		if [[ "$code" == 200 ]]; then
 			rm -f "$STATE_FILE"
 			phase=""

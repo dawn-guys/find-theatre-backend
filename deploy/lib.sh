@@ -7,6 +7,10 @@ LOG_DIR="${FINDTHEATRE_LOG_DIR:-/var/log/findtheatre}"
 # 앱 컨테이너 안에서 직접 부르므로 Caddy의 감시 계정 인증을 거치지 않는다(앱 포트는 외부에 열려 있지 않다).
 HEALTH_PATH="/actuator/health"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
+# 서버 밖(Caddy 경유)에서 앱이 응답하는지 볼 때 쓰는 경로. 로그인 없이 부를 수 있는 조회 API(지역 목록, DB 조회)라
+# 200이면 Caddy → 앱 → DB가 이어진 것이다. API 문서(/v3/api-docs)는 Caddy의 문서 계정 인증 뒤에 있어 쓸 수 없다.
+# 이 API의 경로나 인증 여부가 바뀌면 여기도 바꾼다.
+PUBLIC_CHECK_PATH="/api/performances/areas"
 
 die() {
 	echo "중단: $*" >&2

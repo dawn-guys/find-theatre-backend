@@ -63,6 +63,9 @@ services:
       # 값이 없으면 상태 확인이 아무나 볼 수 있게 열리지 않도록 Compose 실행 자체를 멈춘다.
       HEALTH_AUTH_USER: ${HEALTH_AUTH_USER:?환경 파일에 HEALTH_AUTH_USER가 필요합니다(가이드의 '감시 계정')}
       HEALTH_AUTH_HASH: ${HEALTH_AUTH_HASH:?환경 파일에 HEALTH_AUTH_HASH가 필요합니다(가이드의 '감시 계정')}
+      # API 문서(Swagger UI, /v3/api-docs)의 문서 전용 계정. 해시 작성 규칙과 값이 없을 때 멈추는 것은 감시 계정과 같다.
+      SWAGGER_AUTH_USER: ${SWAGGER_AUTH_USER:?환경 파일에 SWAGGER_AUTH_USER가 필요합니다(가이드의 'API 문서 계정')}
+      SWAGGER_AUTH_HASH: ${SWAGGER_AUTH_HASH:?환경 파일에 SWAGGER_AUTH_HASH가 필요합니다(가이드의 'API 문서 계정')}
     ports:
       - "80:80"
       - "443:443"
