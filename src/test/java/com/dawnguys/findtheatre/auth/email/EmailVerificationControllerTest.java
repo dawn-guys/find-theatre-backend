@@ -74,6 +74,7 @@ class EmailVerificationControllerTest {
         void 비번재설정이고_가입된_이메일이면_정상_발송한다() {
                 when(httpServletRequest.getRemoteAddr()).thenReturn(CLIENT_IP);
                 when(userService.existsByEmail(EMAIL)).thenReturn(true);
+                when(userService.hasPassword(EMAIL)).thenReturn(true);
                 when(emailVerificationService.issueCode(EMAIL)).thenReturn(300L);
 
                 ResponseEntity<EmailSendResponse> response = emailVerificationController.sendCode(
@@ -94,6 +95,20 @@ class EmailVerificationControllerTest {
 
                 assertThat(response.getBody().sent()).isFalse();
                 assertThat(response.getBody().emailExists()).isFalse();
+                verify(emailVerificationService, never()).issueCode(anyString());
+        }
+
+        @Test
+        void 비번재설정이고_소셜계정이면_발송을_생략한다() {
+                when(httpServletRequest.getRemoteAddr()).thenReturn(CLIENT_IP);
+                when(userService.existsByEmail(EMAIL)).thenReturn(true);
+                when(userService.hasPassword(EMAIL)).thenReturn(false);
+
+                ResponseEntity<EmailSendResponse> response = emailVerificationController.sendCode(
+                                new EmailSendRequest(EMAIL, EmailPurpose.PASSWORD_RESET), httpServletRequest);
+
+                assertThat(response.getBody().sent()).isFalse();
+                assertThat(response.getBody().emailExists()).isTrue();
                 verify(emailVerificationService, never()).issueCode(anyString());
         }
 
