@@ -413,4 +413,35 @@ class UserServiceTest {
 
         assertThat(result).isFalse();
     }
+
+    // ---------- hasPassword ----------
+
+    @Test
+    void 비밀번호_보유여부_로컬계정이면_true를_반환한다() {
+        when(userRepository.findByEmail("local@example.com")).thenReturn(Optional.of(localUser()));
+
+        assertThat(userService.hasPassword("local@example.com")).isTrue();
+    }
+
+    @Test
+    void 비밀번호_보유여부_소셜계정이면_false를_반환한다() {
+        when(userRepository.findByEmail("social@example.com")).thenReturn(Optional.of(socialUser()));
+
+        assertThat(userService.hasPassword("social@example.com")).isFalse();
+    }
+
+    @Test
+    void 비밀번호_보유여부_가입되지_않은_이메일이면_false를_반환한다() {
+        when(userRepository.findByEmail("new@example.com")).thenReturn(Optional.empty());
+
+        assertThat(userService.hasPassword("new@example.com")).isFalse();
+    }
+
+    @Test
+    void 비밀번호_보유여부_DB_조회_실패하면_예외_대신_false를_반환한다() {
+        when(userRepository.findByEmail("fail@example.com"))
+                .thenThrow(new DataAccessResourceFailureException("DB 연결 실패"));
+
+        assertThat(userService.hasPassword("fail@example.com")).isFalse();
+    }
 }

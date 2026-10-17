@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "Email", description = "이메일 인증 API")
+@Tag(name = "Email", description = "이메일인증 API")
 @RestController
 @RequestMapping("/api/email")
 @RequiredArgsConstructor
@@ -35,7 +35,10 @@ public class EmailVerificationController {
 
         boolean shouldSend = switch (request.purpose()) {
             case SIGNUP -> !emailExists;
-            case PASSWORD_RESET, WITHDRAWAL -> emailExists;
+            // 소셜 계정은 비밀번호가 없어 재설정할 수 없으므로 메일을 보내지 않는다.
+            // (보내면 인증을 다 마친 뒤 재설정 단계에서야 NO_PASSWORD_SET으로 막힌다)
+            case PASSWORD_RESET -> emailExists && userService.hasPassword(request.email());
+            case WITHDRAWAL -> emailExists;
         };
 
         if (!shouldSend) {
