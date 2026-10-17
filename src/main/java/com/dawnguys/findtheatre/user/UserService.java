@@ -106,6 +106,20 @@ public class UserService {
         }
     }
 
+    // 비밀번호 재설정 메일은 비밀번호가 있는 계정(LOCAL)에만 보낸다.
+    // 소셜 계정은 재설정 단계에서 NO_PASSWORD_SET으로 막히므로, 발송 단계에서 미리 거른다.
+    @Transactional(readOnly = true)
+    public boolean hasPassword(String email) {
+        try {
+            return userRepository.findByEmail(EmailNormalizer.normalize(email))
+                    .map(user -> user.getPassword() != null)
+                    .orElse(false);
+        } catch (DataAccessException e) {
+            log.warn("비밀번호 보유 여부 확인 중 DB 조회 실패, false로 처리", e);
+            return false;
+        }
+    }
+
     @Transactional
     public UserResponse changePassword(Long id, ChangePasswordRequest request) {
         User user = findUserById(id);
