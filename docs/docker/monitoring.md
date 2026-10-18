@@ -109,7 +109,7 @@ UptimeRobot 서버가 **밖에서** 5분마다 `https://showmoa-dev.duckdns.org/
 Docker가 있는 PC에서 저장소 경로에서 실행한다(k6 설치 불필요). 실행 전에 팀에 알리고, 동기화(06:00 무렵)·백업(03:30) 시간대를 피한다.
 
 ```bash
-docker run --rm -i grafana/k6:1.3.0 run -q - < perf/k6/baseline.js
+docker run --rm -i -e BASE_URL=https://showmoa-dev.duckdns.org grafana/k6:1.3.0 run -q - < perf/k6/baseline.js
 ```
 
 약 2분 20초 뒤 결과 표가 나온다.

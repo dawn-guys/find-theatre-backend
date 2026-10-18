@@ -578,5 +578,5 @@ Grafana Cloud의 Explore에서 `up`을 실행해 `findtheatre-app`(앱)과 `inte
 - 실행 전에 팀에 알리고, 동기화(06:00 무렵)·백업(03:30) 시간대를 피한다.
 
 ```bash
-docker run --rm -i grafana/k6:1.3.0 run -q - < perf/k6/baseline.js
+docker run --rm -i -e BASE_URL=https://showmoa-dev.duckdns.org grafana/k6:1.3.0 run -q - < perf/k6/baseline.js
 ```

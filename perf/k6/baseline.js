@@ -1,11 +1,15 @@
 // 개발 서버 성능 기준선(04 F·G의 P). 비로그인 조회 API만 부른다(KOPIS API·쓰기 API는 부르지 않는다).
 // 동시 사용자 1명 1분 → 10명 1분. 사용자마다 요청 사이에 1초 쉰다(사람이 화면을 보는 시간).
-// 실행(설치 없이 Docker): docker run --rm -i grafana/k6:1.3.0 run - < perf/k6/baseline.js
-// 대상 바꾸기: -e BASE_URL=https://... (기본은 개발 서버). 스크립트 확인: -e STAGE_SEC=10
+// 실행(설치 없이 Docker): docker run --rm -i -e BASE_URL=https://<도메인> grafana/k6:1.3.0 run - < perf/k6/baseline.js
+// 대상(BASE_URL)은 반드시 넘긴다. 기본값을 두면 저장소를 받은 누구나 그대로 실행해 우리 서버에 부하를 줄 수 있다.
+// 스크립트 확인: -e STAGE_SEC=10
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 
-const BASE_URL = __ENV.BASE_URL || 'https://showmoa-dev.duckdns.org';
+const BASE_URL = __ENV.BASE_URL;
+if (!BASE_URL) {
+	throw new Error('대상 주소가 없습니다. -e BASE_URL=https://<도메인> 으로 넘기세요.');
+}
 const STAGE_SEC = Number(__ENV.STAGE_SEC || 60); // 단계 길이(초). 스크립트 확인용으로 줄일 때만 바꾼다.
 
 const KEYWORDS = ['레', '사랑', '햄릿', '오페라', '콘서트', '뮤지컬', '김', '라이온'];
