@@ -35,4 +35,4 @@ naver-map:
 ## 참고
 
 - `client-id`, `client-secret`은 민감 정보이므로 이 문서, 코드, PR 어디에도 실제 값을 적지 않습니다. 팀 디코방에서 자료공유 채널에서 확인하세요.
-- 로컬 전체 설정 예시는 [`local-setup-guide.md`](./local-setup-guide.md) 참고
+- 로컬 전체 설정 예시는 [`local-setup-guide.md`](./docker/local-setup-guide.md) 참고
