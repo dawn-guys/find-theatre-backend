@@ -27,6 +27,8 @@ public enum ErrorCode {
     WISHLIST_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 찜한 공연입니다."),
     WISHLIST_NOT_FOUND(HttpStatus.NOT_FOUND, "찜하지 않은 공연입니다."),
 
+    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 알림입니다."),
+
     // Theatre
     THEATRE_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 극장입니다."),
     INVALID_BOUNDS(HttpStatus.BAD_REQUEST, "잘못된 지도 범위입니다."),
