@@ -82,7 +82,10 @@ class KopisSyncSchedulerProfileTest {
             List<String> cronExpressions = scheduledTaskHolder.getScheduledTasks().stream()
                     .map(scheduledTask -> scheduledTask.getTask())
                     .filter(CronTask.class::isInstance)
-                    .map(task -> ((CronTask) task).getExpression())
+                    .map(CronTask.class::cast)
+                    // Spring이 실행 객체를 감싸므로 원본 메서드 이름을 담은 작업 문자열로 고른다.
+                    .filter(task -> task.toString().startsWith(KopisSyncScheduler.class.getName() + "."))
+                    .map(CronTask::getExpression)
                     .toList();
 
             assertThat(cronExpressions).containsExactly("0 0 6 * * *");
