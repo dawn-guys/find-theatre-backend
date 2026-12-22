@@ -85,6 +85,6 @@ class NotificationCleanupServiceTest {
 				.theatre(theatre)
 				.build());
 		return notificationRepository.save(new Notification(user, performance, NotificationType.START_REMINDER,
-				"공연이 내일 시작해요."));
+				LocalDateTime.now(clock).toLocalDate().plusDays(1), "공연이 내일 시작해요."));
 	}
 }
