@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -110,7 +111,7 @@ class NotificationDispatcherTest {
 	void setUp() {
 		sender.requests.clear();
 		sender.errors = Map.of();
-		sender.failingToken = null;
+		sender.failingTokens = Set.of();
 		sender.failure = null;
 		user = userRepository.save(new User("push-dispatch-owner@example.com", "encoded"));
 		otherUser = userRepository.save(new User("push-dispatch-other@example.com", "encoded"));
@@ -200,7 +201,7 @@ class NotificationDispatcherTest {
 		register(user, "tok-a");
 		register(otherUser, "tok-b");
 		wishlists.add(wishlistRepository.save(new Wishlist(otherUser, performance)));
-		sender.failingToken = "tok-a";
+		sender.failingTokens = Set.of("tok-a");
 		String fcmDetail = "FCM 멀티캐스트 요청 실패 (MessagingErrorCode: UNAVAILABLE, ErrorCode: UNAVAILABLE, HTTP 상태: 503)";
 		sender.failure = fcmFailure ? new PushSendException(fcmDetail) : new IllegalStateException("발송 실패");
 
@@ -217,6 +218,45 @@ class NotificationDispatcherTest {
 		String expectedLog = "웹 푸시 발송 실패 (알림 ID: " + failed.id() + ", 사용자 ID: " + user.getId()
 				+ ", 예외: " + expectedDetail + ")";
 		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*" + Pattern.quote(expectedLog));
+	}
+
+	@Test
+	void S19_2_묶음을_넘어_세_번_연속_실패하면_발송을_멈추고_알림은_모두_남긴다(CapturedOutput output) {
+		List<Long> ids = saveFiveReminders();
+		sender.failingTokens = Set.of("tok-batch-1", "tok-batch-2", "tok-batch-3", "tok-batch-4", "tok-batch-5");
+		sender.failure = new PushSendException("UNAVAILABLE");
+
+		notificationDispatcher.dispatch(ids);
+
+		assertThat(sentNotificationIds()).containsExactlyElementsOf(ids.subList(0, 3));
+		assertThat(notificationRepository.findAllById(ids)).extracting(Notification::getId)
+				.containsExactlyInAnyOrderElementsOf(ids);
+		assertThat(output.getAll().lines().filter(line -> line.contains("웹 푸시 발송 중단")).toList())
+				.singleElement().satisfies(line ->
+						assertThat(line).contains("ERROR", "연속 실패: 3건, 건너뛴 알림: 2건"));
+
+		sender.failingTokens = Set.of();
+		notificationDispatcher.dispatch(ids.subList(3, 5));
+
+		assertThat(sentNotificationIds()).containsExactlyElementsOf(ids);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void S19_2_정상_반환은_토큰별_오류가_있어도_연속_실패를_초기화한다(boolean tokenError) {
+		List<Long> ids = saveFiveReminders();
+		sender.failingTokens = Set.of("tok-batch-1", "tok-batch-2", "tok-batch-4", "tok-batch-5");
+		sender.failure = new IllegalStateException("발송 실패");
+		if (tokenError) {
+			sender.errors = Map.of("tok-batch-3", "UNREGISTERED");
+		}
+
+		notificationDispatcher.dispatch(ids);
+
+		assertThat(sentNotificationIds()).containsExactlyElementsOf(ids);
+		if (tokenError) {
+			assertThat(deviceTokenRepository.findByUserIdIn(List.of(extraUsers.get(2).getId()))).isEmpty();
+		}
 	}
 
 	@Test
@@ -308,13 +348,13 @@ class NotificationDispatcherTest {
 
 		private final List<Request> requests = new ArrayList<>();
 		private Map<String, String> errors = Map.of();
-		private String failingToken;
+		private Set<String> failingTokens = Set.of();
 		private RuntimeException failure;
 
 		@Override
 		public List<Result> send(Request request) {
 			requests.add(request);
-			if (failingToken != null && request.tokens().contains(failingToken)) {
+			if (request.tokens().stream().anyMatch(failingTokens::contains)) {
 				throw failure;
 			}
 			return request.tokens().stream().map(token -> new Result(token, errors.get(token))).toList();

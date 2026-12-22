@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -26,6 +25,9 @@ public class NotificationDispatcher {
 	private static final String UNREGISTERED = "UNREGISTERED";
 	private static final int MAX_BATCH_SIZE = 1_000;
 	private static final long MAX_TTL_SECONDS = Duration.ofDays(28).toSeconds();
+	// 호출마다 연결 10초와 읽기 30초를 기다릴 수 있다. 단일 스케줄러에서 계속 시도하면 KOPIS와 정리가 밀린다.
+	// 이미 커밋한 알림은 알림함에 남는다.
+	private static final int MAX_CONSECUTIVE_FAILURES = 3;
 
 	private final NotificationRepository notificationRepository;
 	private final DeviceTokenRepository deviceTokenRepository;
@@ -49,13 +51,31 @@ public class NotificationDispatcher {
 	}
 
 	public void dispatch(List<Long> notificationIds) {
-		forEachBatch(notificationIds, this::dispatchBatch, "웹 푸시 대상 조회 실패 (알림 {}건)");
+		int consecutiveFailures = 0;
+		for (int start = 0; start < notificationIds.size(); start += batchSize) {
+			int end = Math.min(start + batchSize, notificationIds.size());
+			List<Long> batch = notificationIds.subList(start, end);
+			BatchResult result;
+			try {
+				result = dispatchBatch(batch, consecutiveFailures);
+			} catch (RuntimeException exception) {
+				log.error("웹 푸시 대상 조회 실패 (알림 {}건)", batch.size(), exception);
+				continue;
+			}
+
+			consecutiveFailures = result.consecutiveFailures();
+			if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+				int skipped = result.remainingInBatch() + notificationIds.size() - end;
+				log.error("웹 푸시 발송 중단 (연속 실패: {}건, 건너뛴 알림: {}건)", consecutiveFailures, skipped);
+				return;
+			}
+		}
 	}
 
-	private void dispatchBatch(List<Long> notificationIds) {
+	private BatchResult dispatchBatch(List<Long> notificationIds, int consecutiveFailures) {
 		List<PushNotification> notifications = notificationRepository.findForDispatch(notificationIds);
 		if (notifications.isEmpty()) {
-			return;
+			return new BatchResult(consecutiveFailures, 0);
 		}
 
 		List<Long> userIds = notifications.stream().map(PushNotification::getUserId).distinct().toList();
@@ -63,36 +83,45 @@ public class NotificationDispatcher {
 				.collect(groupingBy(token -> token.getUser().getId(), mapping(DeviceToken::getToken, toList())));
 
 		Set<String> unregisteredTokens = new HashSet<>();
+		int remaining = notifications.size();
 		for (PushNotification notification : notifications) {
 			List<String> tokens = tokensByUser.getOrDefault(notification.getUserId(), List.of());
-			send(notification, tokens, unregisteredTokens);
+			consecutiveFailures = switch (send(notification, tokens, unregisteredTokens)) {
+				case SUCCESS -> 0;
+				case FAILED -> consecutiveFailures + 1;
+				case SKIPPED -> consecutiveFailures;
+			};
+			remaining--;
+			if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+				break;
+			}
 		}
-		forEachBatch(List.copyOf(unregisteredTokens), deviceTokenRepository::deleteByTokens,
-				"웹 푸시 만료 토큰 삭제 실패 (토큰 {}개)");
+		deleteUnregisteredTokens(List.copyOf(unregisteredTokens));
+		return new BatchResult(consecutiveFailures, remaining);
 	}
 
-	// 조회와 삭제 모두 한 쿼리에 넘기는 바인드 파라미터 수를 제한한다.
-	private <T> void forEachBatch(List<T> items, Consumer<List<T>> process, String failureMessage) {
-		for (int start = 0; start < items.size(); start += batchSize) {
-			List<T> batch = items.subList(start, Math.min(start + batchSize, items.size()));
+	private void deleteUnregisteredTokens(List<String> tokens) {
+		for (int start = 0; start < tokens.size(); start += batchSize) {
+			List<String> batch = tokens.subList(start, Math.min(start + batchSize, tokens.size()));
 			try {
-				process.accept(batch);
+				deviceTokenRepository.deleteByTokens(batch);
 			} catch (RuntimeException exception) {
-				log.error(failureMessage, batch.size(), exception);
+				log.error("웹 푸시 만료 토큰 삭제 실패 (토큰 {}개)", batch.size(), exception);
 			}
 		}
 	}
 
-	private void send(PushNotification notification, List<String> tokens, Set<String> unregisteredTokens) {
+	private SendOutcome send(PushNotification notification, List<String> tokens, Set<String> unregisteredTokens) {
 		List<String> registeredTokens = tokens.stream().filter(token -> !unregisteredTokens.contains(token)).toList();
 		if (registeredTokens.isEmpty()) {
-			return;
+			return SendOutcome.SKIPPED;
 		}
+		SendOutcome outcome = SendOutcome.SKIPPED;
 		try {
 			long ttlSeconds = remainingSeconds(notification);
 			if (ttlSeconds <= 0) {
 				log.debug("만료된 웹 푸시 발송 생략 (알림 ID: {})", notification.getId());
-				return;
+				return SendOutcome.SKIPPED;
 			}
 			String performanceId = notification.getPerformanceId().toString();
 			Map<String, String> data = Map.of(
@@ -103,7 +132,11 @@ public class NotificationDispatcher {
 					notification.getMessage(), data, frontBaseUrl + "/detail/" + performanceId,
 					Duration.ofSeconds(Math.min(ttlSeconds, MAX_TTL_SECONDS)));
 
-			for (PushSender.Result result : pushSender.send(request)) {
+			// 연속 실패는 발송기 호출에서 예외가 난 경우에만 센다.
+			outcome = SendOutcome.FAILED;
+			List<PushSender.Result> results = pushSender.send(request);
+			outcome = SendOutcome.SUCCESS;
+			for (PushSender.Result result : results) {
 				if (UNREGISTERED.equals(result.errorCode())) {
 					unregisteredTokens.add(result.token());
 				} else if (!result.succeeded()) {
@@ -118,6 +151,7 @@ public class NotificationDispatcher {
 			log.error("웹 푸시 발송 실패 (알림 ID: {}, 사용자 ID: {}, 예외: {})",
 					notification.getId(), notification.getUserId(), detail);
 		}
+		return outcome;
 	}
 
 	private long remainingSeconds(PushNotification notification) {
@@ -133,5 +167,12 @@ public class NotificationDispatcher {
 	private String tokenPrefix(String token) {
 		int visible = Math.max(0, Math.min(8, token.length() - 1));
 		return token.substring(0, visible) + "…";
+	}
+
+	private record BatchResult(int consecutiveFailures, int remainingInBatch) {
+	}
+
+	private enum SendOutcome {
+		SUCCESS, FAILED, SKIPPED
 	}
 }
