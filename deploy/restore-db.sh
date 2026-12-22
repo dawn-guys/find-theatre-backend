@@ -8,6 +8,7 @@
 #                              확인했거나, 지금 DB가 망가져 비교가 의미 없을 때만 쓴다(앱 버전이 백업과 맞아야 한다)
 # 백업 시각 이후의 가입·찜·동기화 데이터는 서비스 DB에서 사라진다. 전환 직전까지의 데이터는 남겨 둔 이전 DB에 있다.
 # 모든 로그인이 풀린다(JWT 비밀키 교체, Valkey 비움). 가이드: docs/docker/server-deploy-guide.md
+# 웹 푸시 기기 토큰도 비워지며, 사용자가 다시 로그인하면 다시 등록된다.
 #
 # 순서와 실패 시 상태
 #   1. 확인: 백업 목차, 남은 복원 DB 없음, 사람이 DB 이름 입력           실패 → 아무것도 바뀌지 않음
@@ -15,7 +16,7 @@
 #      (이 동안 앱은 지금 DB로 계속 서비스한다)
 #   3. 지금 DB 추가 백업                                                  실패 → 새 DB 삭제, 서비스 그대로
 #   4. 전환: Caddy·앱 중지 → JWT 비밀키 교체·Valkey 비움 → 이름 맞바꿈    실패 → 외부 차단 유지, --abort
-#   5. 앱을 내부에서만 띄워 검증 → 통과하면 Caddy 시작                    실패 → 앱 중지·외부 차단 유지, --abort
+#   5. 기기 토큰 비움 → 앱 내부 검증 → 통과하면 Caddy 시작                실패 → 앱 중지·외부 차단 유지, --abort
 # 진행 단계는 상태 파일에 남겨, 강제 종료·서버 재시작 뒤에도 다시 실행하면 감지한다.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -207,6 +208,16 @@ trap 'exit 130' INT TERM HUP
 
 # 앱을 띄워 내부에서만 검증하고, 통과하면 외부 연결을 연다. 실패하면 앱을 멈추고 외부 차단을 유지한다.
 start_and_open() {
+	psql_in "$db" <<'SQL' || die "웹 푸시 기기 토큰을 비우지 못했습니다. 앱과 외부 연결은 막은 채로 둡니다."
+DO $$
+BEGIN
+    IF to_regclass('public.device_tokens') IS NOT NULL THEN
+        TRUNCATE TABLE public.device_tokens;
+    END IF;
+END;
+$$;
+SQL
+	echo "웹 푸시 기기 토큰 정리를 마쳤습니다(테이블이 있는 경우 비웠습니다)."
 	compose up -d --no-build --force-recreate app
 	if ! app_ready || ! check_service; then
 		echo "앱 로그의 오류 줄:" >&2
