@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 
@@ -15,6 +16,7 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import com.dawnguys.findtheatre.wishlist.Wishlist;
 import com.dawnguys.findtheatre.wishlist.WishlistRepository;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -98,6 +100,7 @@ class NotificationDispatcherTest {
 
 	private final List<Wishlist> wishlists = new ArrayList<>();
 	private final List<User> extraUsers = new ArrayList<>();
+	private final List<Performance> extraPerformances = new ArrayList<>();
 	private Theatre theatre;
 	private Performance performance;
 	private User user;
@@ -123,6 +126,7 @@ class NotificationDispatcherTest {
 		userRepository.deleteAll(List.of(user, otherUser));
 		userRepository.deleteAll(extraUsers);
 		performanceRepository.delete(performance);
+		performanceRepository.deleteAll(extraPerformances);
 		theatreRepository.delete(theatre);
 	}
 
@@ -142,6 +146,38 @@ class NotificationDispatcherTest {
 					"performanceId", performance.getId().toString(),
 					"notificationId", ids.getFirst().toString()));
 			assertThat(request.clickUrl()).isEqualTo("http://localhost:3000/detail/" + performance.getId());
+		});
+	}
+
+	@Test
+	void S17_1_시작과_종료_알림에_각각_대상_날짜까지의_TTL을_넣는다() {
+		Performance ending = performanceRepository.save(Performance.builder().kopisId("PF-PUSH-ENDING")
+				.name("Z").endDate(TODAY.plusDays(3)).theatre(theatre).build());
+		extraPerformances.add(ending);
+		wishlists.add(wishlistRepository.save(new Wishlist(user, ending)));
+		register(user, "tok-1");
+
+		reminderGenerator.generate();
+
+		assertThat(sender.requests).extracting(PushSender.Request::title, PushSender.Request::ttl)
+				.containsExactlyInAnyOrder(tuple("X", Duration.ofSeconds(50_400)), tuple("Z", Duration.ofSeconds(309_600)));
+	}
+
+	@Test
+	void S17_1_만료된_알림은_보내지_않고_먼_날짜의_알림은_28일까지만_보관한다() {
+		register(user, "tok-1");
+		Notification expiredStart = notificationRepository.save(new Notification(user, performance,
+				NotificationType.START_REMINDER, TODAY, "지난 시작 알림"));
+		Notification expiredEnd = notificationRepository.save(new Notification(user, performance,
+				NotificationType.END_REMINDER, TODAY.minusDays(1), "지난 종료 알림"));
+		Notification upcoming = notificationRepository.save(new Notification(user, performance,
+				NotificationType.START_REMINDER, TODAY.plusDays(30), "이후 시작 알림"));
+
+		notificationDispatcher.dispatch(List.of(expiredStart.getId(), expiredEnd.getId(), upcoming.getId()));
+
+		assertThat(sender.requests).singleElement().satisfies(request -> {
+			assertThat(request.data()).containsEntry("notificationId", upcoming.getId().toString());
+			assertThat(request.ttl()).isEqualTo(Duration.ofDays(28));
 		});
 	}
 

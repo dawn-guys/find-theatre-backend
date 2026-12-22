@@ -176,6 +176,12 @@ S17 정상 [테스트]
 - Then  발송기가 받은 요청은 토큰 2개, 제목 `X`, 본문 `공연이 내일 시작해요.`, 데이터 `type=START_REMINDER`, `performanceId=X의 id`, `notificationId`
 - Then  클릭 주소는 `{app.front-base-url}/detail/{X의 id}`
 
+S17-1 경계: 지난 알림은 늦게 도착하지 않음 [테스트]
+- Given 2026-12-20 10:00(KST)에 생긴 X 시작 알림(대상 날짜 12-21)과 Z 종료 알림(대상 날짜 12-23)
+- When  발송
+- Then  시작 알림 요청의 보관 시간(TTL)은 12-21 00:00까지인 50400초, 종료 알림은 12-24 00:00까지인 309600초다
+- Then  FCM 요청의 웹 푸시 헤더 `TTL`에 그 초가 들어간다. 꺼져 있던 브라우저가 그 뒤에 켜지면 FCM이 버린다(기본 보관 4주를 쓰지 않는다)
+
 S18 실패: 무효 토큰 정리 [테스트]
 - Given A의 토큰 `tok-1`(정상), `tok-dead`, `tok-bad`
 - Given 발송기가 `tok-dead`에 `UNREGISTERED`, `tok-bad`에 `INVALID_ARGUMENT`를 돌려줌
@@ -189,6 +195,11 @@ S19 실패: 발송 예외 [테스트]
 - When  알림 생성 실행
 - Then  A와 B의 알림함 알림이 모두 남는다
 - Then  B의 발송 요청이 발송기에 도착하고, 실행은 오류 없이 끝나며, A의 실패가 ERROR 로그에 남는다
+
+S19-1 실패: FCM 응답 없음 [테스트]
+- Given 키가 있는 환경
+- When  `FirebaseOptions`를 만든다
+- Then  연결 10초, 읽기 30초, 쓰기 30초 제한이 들어 있다. firebase-admin 9.12.0의 기본값 0은 무제한 대기라, 응답이 멈추면 예약 작업 스레드(하나)가 막혀 KOPIS 동기화와 정리 작업까지 서기 때문이다
 
 S20 정상: 토큰 없는 사용자 [테스트]
 - Given A의 토큰이 없음
@@ -207,6 +218,12 @@ S22 정상: 키가 있으면 실제 발송기 [명령]
 - Given 존재하는 서비스 계정 JSON 경로를 `FIREBASE_CREDENTIALS_PATH`로 지정
 - When  앱 기동
 - Then  시작 로그에 FCM 프로젝트 id가 남고 오류가 없다
+
+S22-1 서버 키 마운트 [명령]
+- Given 서버에 키 디렉터리 `/etc/findtheatre/firebase/`(root:10001, `750`)와 키 파일(root:10001, `640`), `app.env`에 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/<파일명>`
+- When  `deploy/compose.sh config`로 app 서비스를 보고, 앱을 다시 띄운다
+- Then  app에 `/etc/findtheatre/firebase` → `/run/secrets/firebase` 읽기 전용 마운트가 있고, 앱(uid 10001)이 키를 읽어 S22의 로그가 남는다
+- Then  키 디렉터리가 비어 있고 `FIREBASE_CREDENTIALS_PATH`가 비어 있으면 S21처럼 로그 발송기로 뜬다
 
 ## 10. 오래된 데이터 정리 (R10)
 매일 90일이 지난 알림과 60일 동안 갱신되지 않은 토큰을 지운다.

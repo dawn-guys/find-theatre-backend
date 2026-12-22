@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.notification;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -7,7 +8,7 @@ public interface PushSender {
 
 	List<Result> send(Request request);
 
-	record Request(List<String> tokens, String title, String body, Map<String, String> data, String clickUrl) {
+	record Request(List<String> tokens, String title, String body, Map<String, String> data, String clickUrl, Duration ttl) {
 		public Request {
 			tokens = List.copyOf(tokens);
 			data = Map.copyOf(data);

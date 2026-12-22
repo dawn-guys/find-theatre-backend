@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.notification;
 
 import com.dawnguys.findtheatre.notification.dto.NotificationResponse;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -40,7 +41,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
 	@Query("""
 			select n.id as id, n.user.id as userId, n.performance.id as performanceId,
-				n.performanceName as performanceName, n.message as message, n.type as notificationType
+				n.performanceName as performanceName, n.message as message, n.type as notificationType,
+				n.targetDate as targetDate
 			from Notification n
 			where n.id in :ids
 			order by n.user.id, n.id
@@ -59,5 +61,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 		String getMessage();
 
 		NotificationType getNotificationType();
+
+		LocalDate getTargetDate();
 	}
 }

@@ -22,10 +22,7 @@ public class FcmPushSender implements PushSender {
 
 	@Override
 	public List<Result> send(Request request) {
-		WebpushConfig webpush = WebpushConfig.builder()
-				.setNotification(WebpushNotification.builder().setTitle(request.title()).setBody(request.body()).build())
-				.setFcmOptions(WebpushFcmOptions.withLink(request.clickUrl()))
-				.build();
+		WebpushConfig webpush = webpushConfig(request);
 		List<Result> results = new ArrayList<>(request.tokens().size());
 		for (int start = 0; start < request.tokens().size(); start += MAX_TOKENS_PER_REQUEST) {
 			int end = Math.min(start + MAX_TOKENS_PER_REQUEST, request.tokens().size());
@@ -41,6 +38,14 @@ public class FcmPushSender implements PushSender {
 			}
 		}
 		return results;
+	}
+
+	static WebpushConfig webpushConfig(Request request) {
+		return WebpushConfig.builder()
+				.setNotification(WebpushNotification.builder().setTitle(request.title()).setBody(request.body()).build())
+				.setFcmOptions(WebpushFcmOptions.withLink(request.clickUrl()))
+				.putHeader("TTL", Long.toString(request.ttl().toSeconds()))
+				.build();
 	}
 
 	private List<SendResponse> sendMulticast(MulticastMessage message) {
