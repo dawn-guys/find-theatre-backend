@@ -30,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -108,7 +110,7 @@ class ReminderGeneratorTest {
 
 	@BeforeEach
 	void setUp() {
-		moveClockTo(NOW);
+		moveClockTo(NOW.minusMinutes(1));
 		theatre = theatreRepository.save(Theatre.builder().kopisId("FC-REMINDER-TEST").name("알림 생성 테스트 극장").build());
 		user = userRepository.save(new User("reminder-owner@example.com", "encoded"));
 		otherUser = userRepository.save(new User("reminder-other@example.com", "encoded"));
@@ -135,7 +137,7 @@ class ReminderGeneratorTest {
 			return invocation.callRealMethod();
 		}).when(notificationDispatcher).dispatch(anyList());
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(createdIds).hasSize(1);
 		assertThat(notificationService.getNotifications(user.getId())).containsExactly(
@@ -149,11 +151,12 @@ class ReminderGeneratorTest {
 	void S9_공연명이_없는_후보가_있어도_공연명이_있는_시작과_종료_알림을_만든다() {
 		Performance starting = performance("X", TOMORROW, null, false);
 		Performance ending = performance("Z", TODAY.minusDays(2), IN_THREE_DAYS, false);
-		wish(user, performance(null, TOMORROW, IN_THREE_DAYS, false));
+		wish(user, performance(null, TOMORROW, null, false));
+		wish(user, performance(null, TODAY, IN_THREE_DAYS, false));
 		wish(user, starting);
 		wish(user, ending);
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		List<NotificationResponse> saved = notificationService.getNotifications(user.getId());
 		assertThat(saved)
@@ -176,7 +179,7 @@ class ReminderGeneratorTest {
 			wish(owner, ending);
 		}
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(notificationService.getNotifications(user.getId())).singleElement().satisfies(notification -> {
 			assertThat(notification.performanceId()).isEqualTo(ending.getId());
@@ -196,7 +199,7 @@ class ReminderGeneratorTest {
 		Performance ending = performance("Z", TODAY.minusDays(2), IN_THREE_DAYS, false);
 		wish(user, ending);
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(createdIds).hasSize(1);
 		assertThat(notificationService.getNotifications(user.getId())).containsExactly(
@@ -209,8 +212,27 @@ class ReminderGeneratorTest {
 		wish(user, performance("오픈런 공연", TODAY.minusDays(2), IN_THREE_DAYS, true));
 		wish(user, performance("종료일 없는 공연", TODAY.minusDays(2), null, false));
 
-		assertThat(reminderGenerator.generate()).isEmpty();
+		assertThat(generateAt(NOW)).isEmpty();
 		assertThat(notificationService.getNotifications(user.getId())).isEmpty();
+	}
+
+	@Test
+	void S12_1_종료_알림은_시작일이_오늘이거나_없는_공연에만_생긴다() {
+		Performance notStarted = performance("W", IN_THREE_DAYS, IN_THREE_DAYS, false);
+		Performance startingToday = performance("V", TODAY, IN_THREE_DAYS, false);
+		Performance unknownStart = performance("U", null, IN_THREE_DAYS, false);
+		for (Performance performance : List.of(notStarted, startingToday, unknownStart)) {
+			wish(user, performance);
+		}
+
+		List<Long> createdIds = generateAt(NOW);
+
+		List<NotificationResponse> saved = notificationService.getNotifications(user.getId());
+		assertThat(saved).extracting(NotificationResponse::performanceId, NotificationResponse::type)
+				.containsExactlyInAnyOrder(
+						tuple(startingToday.getId(), NotificationType.END_REMINDER),
+						tuple(unknownStart.getId(), NotificationType.END_REMINDER));
+		assertThat(createdIds).containsExactlyInAnyOrderElementsOf(saved.stream().map(NotificationResponse::id).toList());
 	}
 
 	@Test
@@ -218,7 +240,7 @@ class ReminderGeneratorTest {
 		Performance startsTomorrow = performance("X", TOMORROW, null, false);
 		wish(user, startsTomorrow);
 		wish(user, performance("Y", TODAY.plusDays(2), null, false));
-		List<Long> firstIds = reminderGenerator.generate();
+		List<Long> firstIds = generateAt(NOW);
 
 		List<Long> secondIds = reminderGenerator.generate();
 
@@ -237,7 +259,7 @@ class ReminderGeneratorTest {
 	void S13_1_종료일이_바뀌면_새_알림을_만들고_같은_날에는_중복_생성하지_않는다() {
 		Performance ending = performance("Z", TODAY.minusDays(2), IN_THREE_DAYS, false);
 		wish(user, ending);
-		List<Long> firstIds = reminderGenerator.generate();
+		List<Long> firstIds = generateAt(NOW);
 		assertThat(firstIds).hasSize(1);
 		NotificationResponse first = new NotificationResponse(firstIds.getFirst(), NotificationType.END_REMINDER,
 				ending.getId(), "Z", "공연이 12월 23일에 끝나요.", false, NOW);
@@ -267,20 +289,46 @@ class ReminderGeneratorTest {
 		dispatchOrder.verifyNoMoreInteractions();
 	}
 
+	@ParameterizedTest
+	@EnumSource(NotificationType.class)
+	void S13_2_오후에_보충_생성해도_10시_전에_찜한_공연만_대상이다(NotificationType type) {
+		boolean starts = type == NotificationType.START_REMINDER;
+		LocalDate startDate = starts ? TOMORROW : TODAY;
+		LocalDate endDate = starts ? null : IN_THREE_DAYS;
+		Performance beforeCutoff = performance("09시 59분에 찜한 공연", startDate, endDate, false);
+		moveClockTo(NOW.minusMinutes(1));
+		wish(user, beforeCutoff);
+		moveClockTo(NOW);
+		wish(user, performance("10시에 찜한 공연", startDate, endDate, false));
+		moveClockTo(TODAY.atTime(12, 0));
+		wish(user, performance("12시에 찜한 공연", startDate, endDate, false));
+
+		LocalDateTime afternoon = TODAY.atTime(15, 0);
+		List<Long> createdIds = generateAt(afternoon);
+
+		assertThat(createdIds).hasSize(1);
+		assertThat(notificationService.getNotifications(user.getId())).singleElement().satisfies(notification -> {
+			assertThat(notification.id()).isEqualTo(createdIds.getFirst());
+			assertThat(notification.type()).isEqualTo(type);
+			assertThat(notification.performanceId()).isEqualTo(beforeCutoff.getId());
+			assertThat(notification.createdAt()).isEqualTo(afternoon.atZone(PerformanceStatus.ZONE).toOffsetDateTime());
+		});
+	}
+
 	@Test
 	void 시작_알림_저장이_한_번_실패하면_재시도해_알림을_저장하고_경고를_남긴다(CapturedOutput output) {
 		Performance starting = performance("X", TOMORROW, null, false);
 		wish(user, starting);
 		doThrow(new DataIntegrityViolationException("첫 시작 알림 저장 실패")).doCallRealMethod()
-				.when(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+				.when(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(createdIds).hasSize(1);
 		assertThat(notificationService.getNotifications(user.getId())).containsExactly(
 				new NotificationResponse(createdIds.getFirst(), NotificationType.START_REMINDER,
 						starting.getId(), "X", "공연이 내일 시작해요.", false, NOW));
-		verify(reminderWriter, times(2)).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+		verify(reminderWriter, times(2)).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 		verify(notificationDispatcher).dispatch(createdIds);
 		assertThat(output.getAll()).containsPattern("(?m)^.*\\bWARN\\b.*공연 알림 생성 재시도 \\(종류: START_REMINDER\\)");
 	}
@@ -291,15 +339,15 @@ class ReminderGeneratorTest {
 		Performance ending = performance("Z", TODAY.minusDays(2), IN_THREE_DAYS, false);
 		wish(user, ending);
 		doThrow(new DataIntegrityViolationException("시작 알림 저장 실패")).when(reminderWriter)
-				.insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+				.insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(createdIds).hasSize(1);
 		assertThat(notificationService.getNotifications(user.getId())).containsExactly(
 				new NotificationResponse(createdIds.getFirst(), NotificationType.END_REMINDER,
 						ending.getId(), "Z", "공연이 12월 23일에 끝나요.", false, NOW));
-		verify(reminderWriter, times(2)).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+		verify(reminderWriter, times(2)).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*공연 알림 생성 실패 \\(종류: START_REMINDER\\)");
 	}
 
@@ -319,9 +367,9 @@ class ReminderGeneratorTest {
 				userRepository.delete(otherUser);
 			});
 			return invocation.callRealMethod();
-		}).when(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+		}).when(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 
-		List<Long> createdIds = reminderGenerator.generate();
+		List<Long> createdIds = generateAt(NOW);
 
 		assertThat(userRepository.findById(otherUser.getId())).isEmpty();
 		assertThat(notificationService.getNotifications(otherUser.getId())).isEmpty();
@@ -329,7 +377,7 @@ class ReminderGeneratorTest {
 		assertThat(notificationService.getNotifications(user.getId())).containsExactly(
 				new NotificationResponse(createdIds.getFirst(), NotificationType.START_REMINDER,
 						starting.getId(), "X", "공연이 내일 시작해요.", false, NOW));
-		verify(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW);
+		verify(reminderWriter).insertStartReminders(TOMORROW, NotificationMessages.START_REMINDER, NOW, NOW);
 	}
 
 	private Performance performance(String name, LocalDate startDate, LocalDate endDate, boolean openRun) {
@@ -347,6 +395,11 @@ class ReminderGeneratorTest {
 
 	private void wish(User owner, Performance performance) {
 		wishlists.add(wishlistRepository.save(new Wishlist(owner, performance)));
+	}
+
+	private List<Long> generateAt(LocalDateTime time) {
+		moveClockTo(time);
+		return reminderGenerator.generate();
 	}
 
 	private void moveClockTo(LocalDateTime time) {

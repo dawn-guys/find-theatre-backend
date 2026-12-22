@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.SliceCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Status;
+import com.dawnguys.findtheatre.notification.ReminderGenerator;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -61,6 +62,10 @@ class KopisSyncSchedulerProfileTest {
 
         @MockitoBean
         private KopisClient kopisClient;
+
+        // dev에서는 앱 준비 시 보충 실행이 예약될 수 있으므로 실제 알림 생성을 막는다.
+        @MockitoBean
+        private ReminderGenerator reminderGenerator;
 
         @Autowired
         private KopisApiKeyCheck kopisApiKeyCheck;

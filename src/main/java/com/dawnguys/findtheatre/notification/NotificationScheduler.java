@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class NotificationScheduler {
 
-	private static final LocalTime CATCH_UP_START = LocalTime.of(10, 0);
 	private static final LocalTime CATCH_UP_END = LocalTime.of(22, 0);
 
 	private final ReminderGenerator reminderGenerator;
@@ -31,7 +30,7 @@ public class NotificationScheduler {
 	public void scheduleCatchUpOnStartup() {
 		Instant now = clock.instant();
 		LocalTime kstTime = LocalTime.ofInstant(now, PerformanceStatus.ZONE);
-		if (kstTime.isBefore(CATCH_UP_START) || !kstTime.isBefore(CATCH_UP_END)) {
+		if (kstTime.isBefore(ReminderGenerator.DAILY_RUN_TIME) || !kstTime.isBefore(CATCH_UP_END)) {
 			return;
 		}
 
@@ -46,6 +45,7 @@ public class NotificationScheduler {
 		}
 	}
 
+	// 알림 생성 기준 시각(ReminderGenerator.DAILY_RUN_TIME)과 같은 10시에 실행한다.
 	@Scheduled(cron = "0 0 10 * * *", zone = "Asia/Seoul")
 	public void generateDaily() {
 		try {

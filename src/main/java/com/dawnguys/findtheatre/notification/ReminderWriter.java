@@ -19,6 +19,7 @@ public class ReminderWriter {
 			from wishlists w
 			join performances p on p.id = w.performance_id
 			where p.name is not null
+				and w.created_at < :wishedBefore
 			""";
 
 	private static final String SKIP_DUPLICATES = """
@@ -28,35 +29,42 @@ public class ReminderWriter {
 
 	private final JdbcClient jdbcClient;
 
-	public List<Long> insertStartReminders(LocalDate targetDate, String message, LocalDateTime createdAt) {
+	public List<Long> insertStartReminders(LocalDate targetDate, String message, LocalDateTime createdAt,
+			LocalDateTime wishedBefore) {
 		String sql = INSERT_REMINDERS + """
 				and p.start_date = :targetDate
 				and not exists (
 					select 1 from notification_settings s where s.user_id = w.user_id and s.start_reminder = false
 				)
 				""" + SKIP_DUPLICATES;
-		return insert(sql, NotificationType.START_REMINDER, targetDate, message, createdAt);
+		return prepareInsert(sql, NotificationType.START_REMINDER, targetDate, message, createdAt, wishedBefore)
+				.query(Long.class)
+				.list();
 	}
 
-	public List<Long> insertEndReminders(LocalDate targetDate, String message, LocalDateTime createdAt) {
+	public List<Long> insertEndReminders(LocalDate targetDate, LocalDate today, String message, LocalDateTime createdAt,
+			LocalDateTime wishedBefore) {
 		String sql = INSERT_REMINDERS + """
 				and p.end_date = :targetDate
+				and (p.start_date is null or p.start_date <= :today)
 				and coalesce(p.open_run, false) = false
 				and not exists (
 					select 1 from notification_settings s where s.user_id = w.user_id and s.end_reminder = false
 				)
 				""" + SKIP_DUPLICATES;
-		return insert(sql, NotificationType.END_REMINDER, targetDate, message, createdAt);
+		return prepareInsert(sql, NotificationType.END_REMINDER, targetDate, message, createdAt, wishedBefore)
+				.param("today", today)
+				.query(Long.class)
+				.list();
 	}
 
-	private List<Long> insert(String sql, NotificationType type, LocalDate targetDate, String message,
-			LocalDateTime createdAt) {
+	private JdbcClient.StatementSpec prepareInsert(String sql, NotificationType type, LocalDate targetDate, String message,
+			LocalDateTime createdAt, LocalDateTime wishedBefore) {
 		return jdbcClient.sql(sql)
 				.param("type", type.name())
 				.param("targetDate", targetDate)
 				.param("message", message)
 				.param("createdAt", createdAt)
-				.query(Long.class)
-				.list();
+				.param("wishedBefore", wishedBefore);
 	}
 }

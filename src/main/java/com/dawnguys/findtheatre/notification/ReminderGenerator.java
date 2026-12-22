@@ -4,6 +4,7 @@ import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -16,6 +17,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Slf4j
 @Service
 public class ReminderGenerator {
+
+	static final LocalTime DAILY_RUN_TIME = LocalTime.of(10, 0);
 
 	private static final int MAX_ATTEMPTS = 2;
 
@@ -40,12 +43,16 @@ public class ReminderGenerator {
 		LocalDate startDate = today.plusDays(1);
 		LocalDate endDate = today.plusDays(3);
 		LocalDateTime createdAt = LocalDateTime.now(runClock);
+		// 찜 생성 시각은 한국 표준시 벽시계로 저장되어 보충 실행도 같은 날 10시를 기준으로 비교한다.
+		LocalDateTime wishedBefore = today.atTime(DAILY_RUN_TIME);
 
 		List<Long> createdIds = new ArrayList<>();
 		createdIds.addAll(generateAndCommit(NotificationType.START_REMINDER,
-				() -> reminderWriter.insertStartReminders(startDate, NotificationMessages.START_REMINDER, createdAt)));
+				() -> reminderWriter.insertStartReminders(
+						startDate, NotificationMessages.START_REMINDER, createdAt, wishedBefore)));
 		createdIds.addAll(generateAndCommit(NotificationType.END_REMINDER,
-				() -> reminderWriter.insertEndReminders(endDate, NotificationMessages.endReminder(endDate), createdAt)));
+				() -> reminderWriter.insertEndReminders(
+						endDate, today, NotificationMessages.endReminder(endDate), createdAt, wishedBefore)));
 
 		List<Long> committedIds = List.copyOf(createdIds);
 		notificationDispatcher.dispatch(committedIds);
