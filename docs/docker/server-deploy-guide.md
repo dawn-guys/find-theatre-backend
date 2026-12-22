@@ -380,6 +380,24 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 - `APP_DOMAIN`을 바꿨다면 `app` 대신 `caddy`도 다시 만들어야 하고 인증서를 새로 받는다.
 - 확인이 끝나면 백업 파일을 지운다(비밀값이 들어 있다).
 
+### 8-1. Firebase 키 설치
+
+1. 서버에 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
+
+   ```bash
+   sudo install -d -o root -g 10001 -m 750 /etc/findtheatre/firebase
+   sudo install -o root -g 10001 -m 640 /안전한/경로/service-account.json /etc/findtheatre/firebase/service-account.json
+   ```
+
+2. 8절 절차에 따라 `/etc/findtheatre/app.env`를 백업한 뒤 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 앱을 다시 만들고 시작 로그를 확인한다.
+
+   ```bash
+   sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
+   sudo deploy/compose.sh logs --no-log-prefix --tail 100 app | grep -F 'FCM 활성 (프로젝트 ID:'
+   ```
+
+   로그에 Firebase 프로젝트 ID가 표시된다. 푸시를 사용하지 않는 서버는 키 디렉터리와 `FIREBASE_CREDENTIALS_PATH`를 비워 두면 로그 발송기로 시작한다.
+
 ## 9. 새 서버 준비
 
 처음 한 번만 한다. 자세한 근거와 실제 기록은 04 3~5단계.
