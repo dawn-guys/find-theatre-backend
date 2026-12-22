@@ -128,7 +128,7 @@ class NotificationCleanupServiceTest {
 	void S16_3_로그인_조회가_실패해도_보관_기간이_지난_알림과_토큰은_정리한다(CapturedOutput output) {
 		moveClockTo(NOW.minusDays(91));
 		Notification expired = saveNotification("91일 전");
-		moveClockTo(NOW.minusDays(61));
+		moveClockTo(NOW.minusDays(15));
 		deviceTokenService.register(user.getId(), "tok-expired");
 		moveClockTo(NOW);
 		Notification recent = saveNotification("오늘");
@@ -164,13 +164,13 @@ class NotificationCleanupServiceTest {
 	}
 
 	@Test
-	void S23_61일_전_토큰을_삭제하고_60일과_59일_전에_등록한_토큰은_유지한다() {
-		moveClockTo(NOW.minusDays(61));
+	void S23_15일_전_토큰을_삭제하고_14일과_13일_전에_등록한_토큰은_유지한다() {
+		moveClockTo(NOW.minusDays(15));
 		deviceTokenService.register(user.getId(), "tok-expired");
 		deviceTokenService.register(user.getId(), "tok-renewed");
-		moveClockTo(NOW.minusDays(60));
+		moveClockTo(NOW.minusDays(14));
 		deviceTokenService.register(user.getId(), "tok-boundary");
-		moveClockTo(NOW.minusDays(59));
+		moveClockTo(NOW.minusDays(13));
 		deviceTokenService.register(user.getId(), "tok-renewed");
 		moveClockTo(NOW);
 
@@ -182,7 +182,7 @@ class NotificationCleanupServiceTest {
 
 	@Test
 	void 알림_정리가_실패해도_만료된_토큰은_삭제한다() {
-		moveClockTo(NOW.minusDays(61));
+		moveClockTo(NOW.minusDays(15));
 		deviceTokenService.register(user.getId(), "tok-expired");
 		moveClockTo(NOW);
 		doThrow(new IllegalStateException("알림 삭제 실패")).when(notificationRepository)
@@ -199,7 +199,7 @@ class NotificationCleanupServiceTest {
 		Notification expired = saveNotification("91일 전");
 		moveClockTo(NOW);
 		doThrow(new IllegalStateException("토큰 삭제 실패")).when(deviceTokenRepository)
-				.deleteLastRegisteredBefore(NOW.minusDays(60));
+				.deleteLastRegisteredBefore(NOW.minusDays(14));
 
 		assertThat(notificationCleanupService.deleteExpiredNotifications()).isEqualTo(1);
 

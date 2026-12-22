@@ -17,8 +17,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class NotificationCleanupService {
 
+	// refresh 토큰 유효 기간(14일)과 맞춘다. 그보다 오래 갱신되지 않은 기기는 세션이 끝났고 마지막 로그인 기록도 만료돼 판정할 수 없다.
+	static final int TOKEN_RETENTION_DAYS = 14;
+
 	private static final int NOTIFICATION_RETENTION_DAYS = 90;
-	private static final int TOKEN_RETENTION_DAYS = 60;
 	private static final int MAX_TOKEN_PAGE_SIZE = 1_000;
 
 	private final NotificationRepository notificationRepository;

@@ -20,7 +20,7 @@
   1. Firebase JS SDK를 추가하고 `firebaseConfig`와 VAPID 공개 키를 넣는다. 두 값은 Firebase 프로젝트를 만든 뒤 백엔드가 전달한다.
   2. `firebase-messaging-sw.js` 서비스 워커를 등록한다.
   3. 로그인 사용자가 동의하면 알림 권한을 요청하고 `getToken()`으로 토큰을 받는다.
-  4. 토큰을 `PUT /api/device-tokens` `{"token": "..."}`로 등록한다. **로그인할 때마다 반드시 다시 등록한다**(이메일·소셜 로그인 모두). 토큰 값이 전과 같아도 해야 한다. 서버는 마지막 로그인·로그아웃보다 먼저 등록된 토큰을 끊긴 기기로 보고 보내지 않는다. 그 밖에 접속할 때마다 다시 등록해도 된다(upsert). 액세스 토큰 재발급(`/api/auth/refresh`)은 로그인으로 치지 않는다.
+  4. 토큰을 `PUT /api/device-tokens` `{"token": "..."}`로 등록한다. **로그인할 때마다 반드시 다시 등록한다**(이메일·소셜 로그인 모두). 토큰 값이 전과 같아도 해야 한다. 서버는 마지막 로그인·로그아웃보다 먼저 등록된 토큰을 끊긴 기기로 보고 보내지 않는다. **로그인한 상태로 사이트를 열 때마다도 반드시 다시 등록한다**(upsert). 14일 동안 다시 등록되지 않은 토큰은 서버가 지우므로, 빠뜨리면 계속 쓰는 사용자도 푸시가 끊긴다. 액세스 토큰 재발급(`/api/auth/refresh`)은 로그인으로 치지 않는다.
   5. 로그아웃할 때 `DELETE /api/device-tokens` `{"token": "..."}`(본문)로 지운다. **로그아웃 API보다 먼저** 부른다. 로그아웃 뒤에는 인증이 없어 401로 실패한다. 실패해도 서버가 발송 직전에 걸러 그 브라우저로는 보내지 않는다(S16-1).
   6. 사이트가 열려 있을 때 오는 메시지(`onMessage`)를 토스트로 보여줄지 정한다.
 - **푸시 내용**: 제목은 공연명, 본문은 `message`다. 데이터에 `type`, `performanceId`, `notificationId`가 있다. 알림을 누르면 `{프론트 주소}/detail/{performanceId}`가 열린다.
@@ -182,7 +182,7 @@ S16-2 정상: 끊긴 기기 토큰의 매일 정리 [테스트]
 S16-3 실패: Redis 장애 [테스트]
 - Given 마지막 로그인 시각을 조회할 수 없음
 - When  알림 발송, 정리 실행
-- Then  끊긴 기기인지 알 수 없으므로 푸시를 보내지 않고 토큰도 지우지 않는다. 알림함 알림은 남고, ERROR 로그가 남으며, 오래된 알림과 60일 지난 토큰 정리는 그대로 된다
+- Then  끊긴 기기인지 알 수 없으므로 푸시를 보내지 않고 토큰도 지우지 않는다. 알림함 알림은 남고, ERROR 로그가 남으며, 오래된 알림과 14일 지난 토큰 정리는 그대로 된다
 - Then  발송에서 조회 실패는 S19-2의 연속 실패로 센다. 알림마다 Redis 시간 제한을 기다리며 예약 작업 스레드를 붙잡지 않기 위해서다
 
 S16-4 경계: DB 복원과 Valkey 비밀번호 교체 [명령]
@@ -258,13 +258,13 @@ S22-1 서버 키 마운트 [명령]
 - Then  키 디렉터리가 비어 있고 `FIREBASE_CREDENTIALS_PATH`가 비어 있으면 S21처럼 로그 발송기로 뜬다
 
 ## 10. 오래된 데이터 정리 (R10)
-매일 90일이 지난 알림, 60일 동안 갱신되지 않은 토큰, 로그인이 끊긴 기기의 토큰(S16-2)을 지운다.
+매일 90일이 지난 알림, 14일 동안 다시 등록되지 않은 토큰, 로그인이 끊긴 기기의 토큰(S16-2)을 지운다.
 
 S23 정상 [테스트]
 - Given 오늘 2026-12-20, 생성 91일 전 알림 1개와 89일 전 알림 1개
-- Given 마지막 등록 61일 전 토큰 1개와 59일 전 토큰 1개
+- Given 마지막 등록 15일 전 토큰 1개와 13일 전 토큰 1개
 - When  정리 실행
-- Then  91일 전 알림과 61일 전 토큰만 지워진다
+- Then  91일 전 알림과 15일 전 토큰만 지워진다
 
 ## 11. 탈퇴 시 함께 삭제 (R11)
 회원이 탈퇴하면 그 사용자의 알림·토큰·설정이 함께 지워진다. `User`와 `UserService`는 고치지 않는다.
@@ -343,7 +343,7 @@ dev 서버 적용(S25, S26)은 코드 변경이 없는 사람 작업이다. 순�
 - 설정은 종류별 on/off이고 기본값은 켜짐이다. `User` 컬럼이 아니라 별도 테이블에 둔다.
 - 중복은 `(user_id, performance_id, type, target_date)` 유니크 제약으로 막는다. 대상 날짜를 키에 넣어 공연이 연장되거나 시작일이 바뀌면 새 날짜로 다시 알린다(고침: 코드 리뷰에서 날짜가 바뀌면 알림이 오지 않는 문제를 발견). `target_date`는 응답과 푸시 데이터에 넣지 않는다. 서버가 한 대라 분산 락은 넣지 않는다.
 - 오픈런·`endDate` 없는 공연은 종료 알림에서 빼고, D-n이 지난 뒤 찜한 공연은 소급하지 않는다. 날짜는 발송일의 최신 값으로 판단하고, 찜을 취소해도 보낸 알림은 남긴다.
-- 토큰은 사용자당 여러 개이고 upsert로 등록한다. 발송 응답이 `UNREGISTERED`일 때만 바로 지우고, 60일 동안 갱신이 없으면 정리한다. `INVALID_ARGUMENT`는 메시지 내용 오류에도 나올 수 있어 로그만 남긴다(고침: 리뷰에서 payload 버그 하나로 토큰이 전부 지워질 위험을 발견).
+- 토큰은 사용자당 여러 개이고 upsert로 등록한다. 발송 응답이 `UNREGISTERED`일 때만 바로 지우고, 14일 동안 다시 등록되지 않으면 정리한다(고침: 처음엔 60일이었으나, 로그아웃 없이 떠난 기기가 세션이 끝난 뒤에도 푸시를 받아 refresh 토큰 유효 기간과 맞췄다. PR #82 리뷰). `INVALID_ARGUMENT`는 메시지 내용 오류에도 나올 수 있어 로그만 남긴다(고침: 리뷰에서 payload 버그 하나로 토큰이 전부 지워질 위험을 발견).
 - 알림함 API는 목록, 안 읽은 개수, 하나 읽음, 전체 읽음이다. 목록은 페이지네이션 없이 최신순 최대 200개를 준다. 90일이 지나면 지운다.
 - 읽음 처리 API는 둘 다 만들고, 언제 부를지는 프론트가 정한다.
 - 발송은 스케줄러 안에서 동기로 한다. 알림을 먼저 커밋하고 multicast로 보내며, 실패하면 로그만 남기고 재시도하지 않는다.
@@ -374,4 +374,4 @@ dev 서버 적용(S25, S26)은 코드 변경이 없는 사람 작업이다. 순�
 - 인증 사용자는 `@AuthenticationPrincipal Long userId`로 받고, 오류는 `ErrorCode` + ProblemDetail(RFC 9457)로 낸다(`WishlistController`).
 - 시각은 `config/ClockConfig`의 `Clock` 빈과 `PerformanceStatus.today(Clock)`로 KST 기준을 쓴다. `BaseEntity.createdAt`은 `LocalDateTime`(KST 벽시계)이므로, 응답에서는 `common/util/KstTime.toOffsetDateTime`으로 `+09:00`을 붙인다(찜 API와 같다).
 - Maven Central의 `com.google.firebase:firebase-admin` 최신 버전은 9.12.0이고 이것을 쓴다(2026-12-19 다시 조회, 처음 적은 9.9.0은 틀렸다). firebase-admin은 Jackson 2를 끌어와 Spring Boot 4의 Jackson 3과 함께 들어간다([firebase-admin-java#1231](https://github.com/firebase/firebase-admin-java/issues/1231), 열린 이슈). 그 밖의 충돌(Netty, Guava 등)은 **확인 안 함**이다. 4단계 시작 때 `./gradlew dependencies`와 `contextLoads`로 확인한다.
-- FCM 문서 확인(2026-12-19): 메시지는 기본 최대 4주 보관된다([lifespan](https://firebase.google.com/docs/cloud-messaging/customize-messages/setting-message-lifespan)). 270일 비활성 만료는 Android 규칙이고, 웹 토큰은 `getToken()`을 부를 때만 갱신되며, 오래된 토큰의 기준은 서비스가 정한다(기본 1개월, [manage-tokens](https://firebase.google.com/docs/cloud-messaging/manage-tokens)). 프론트가 접속마다 다시 등록하므로 60일 정리 기준을 유지한다. `INVALID_ARGUMENT`는 "message too big, invalid data key, invalid TTL"에도 나온다([ErrorCode](https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)). `UNREGISTERED`만 삭제 사유로 보는 결정과 맞다.
+- FCM 문서 확인(2026-12-19): 메시지는 기본 최대 4주 보관된다([lifespan](https://firebase.google.com/docs/cloud-messaging/customize-messages/setting-message-lifespan)). 270일 비활성 만료는 Android 규칙이고, 웹 토큰은 `getToken()`을 부를 때만 갱신되며, 오래된 토큰의 기준은 서비스가 정한다(기본 1개월, [manage-tokens](https://firebase.google.com/docs/cloud-messaging/manage-tokens)). 프론트가 접속마다 다시 등록하므로 정리 기준은 refresh 토큰과 같은 14일로 둔다(2026-12-22 고침, PR #82 리뷰). `INVALID_ARGUMENT`는 "message too big, invalid data key, invalid TTL"에도 나온다([ErrorCode](https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)). `UNREGISTERED`만 삭제 사유로 보는 결정과 맞다.
