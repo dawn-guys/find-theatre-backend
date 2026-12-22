@@ -1,6 +1,7 @@
 package com.dawnguys.findtheatre.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
 
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
@@ -12,17 +13,20 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(properties = "spring.main.allow-bean-definition-overriding=true")
 @ActiveProfiles({"local", "test"})
-@Transactional
 class NotificationCleanupServiceTest {
 
 	private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 20, 3, 30);
@@ -42,8 +46,14 @@ class NotificationCleanupServiceTest {
 	@Autowired
 	private NotificationCleanupService notificationCleanupService;
 
-	@Autowired
+	@MockitoSpyBean
 	private NotificationRepository notificationRepository;
+
+	@MockitoSpyBean
+	private DeviceTokenRepository deviceTokenRepository;
+
+	@Autowired
+	private DeviceTokenService deviceTokenService;
 
 	@Autowired
 	private PerformanceRepository performanceRepository;
@@ -54,17 +64,33 @@ class NotificationCleanupServiceTest {
 	@Autowired
 	private UserRepository userRepository;
 
+	private final List<Performance> performances = new ArrayList<>();
+	private User user;
+	private Theatre theatre;
+
+	@BeforeEach
+	void setUp() {
+		moveClockTo(NOW);
+		user = userRepository.save(new User("notification-cleanup@example.com", "encoded"));
+		theatre = theatreRepository.save(Theatre.builder().kopisId("FC-NOTIFICATION-CLEANUP")
+				.name("알림 정리 테스트 극장").build());
+	}
+
+	@AfterEach
+	void tearDown() {
+		userRepository.delete(user);
+		performanceRepository.deleteAll(performances);
+		theatreRepository.delete(theatre);
+	}
+
 	@Test
 	void S23_91일_전_알림을_삭제하고_90일과_89일_전_알림은_유지한다() {
-		User user = userRepository.save(new User("notification-cleanup@example.com", "encoded"));
-		Theatre theatre = theatreRepository.save(Theatre.builder().kopisId("FC-NOTIFICATION-CLEANUP")
-				.name("알림 정리 테스트 극장").build());
 		moveClockTo(NOW.minusDays(91));
-		Notification expired = saveNotification(user, theatre, "91일 전");
+		Notification expired = saveNotification("91일 전");
 		moveClockTo(NOW.minusDays(90));
-		Notification boundary = saveNotification(user, theatre, "90일 전");
+		Notification boundary = saveNotification("90일 전");
 		moveClockTo(NOW.minusDays(89));
-		Notification recent = saveNotification(user, theatre, "89일 전");
+		Notification recent = saveNotification("89일 전");
 		moveClockTo(NOW);
 
 		assertThat(notificationCleanupService.deleteExpiredNotifications()).isEqualTo(1);
@@ -74,16 +100,60 @@ class NotificationCleanupServiceTest {
 		assertThat(notificationRepository.findById(recent.getId())).isPresent();
 	}
 
+	@Test
+	void S23_61일_전_토큰을_삭제하고_60일과_59일_전에_등록한_토큰은_유지한다() {
+		moveClockTo(NOW.minusDays(61));
+		deviceTokenService.register(user.getId(), "tok-expired");
+		deviceTokenService.register(user.getId(), "tok-renewed");
+		moveClockTo(NOW.minusDays(60));
+		deviceTokenService.register(user.getId(), "tok-boundary");
+		moveClockTo(NOW.minusDays(59));
+		deviceTokenService.register(user.getId(), "tok-renewed");
+		moveClockTo(NOW);
+
+		notificationCleanupService.deleteExpiredNotifications();
+
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-boundary", "tok-renewed");
+	}
+
+	@Test
+	void 알림_정리가_실패해도_만료된_토큰은_삭제한다() {
+		moveClockTo(NOW.minusDays(61));
+		deviceTokenService.register(user.getId(), "tok-expired");
+		moveClockTo(NOW);
+		doThrow(new IllegalStateException("알림 삭제 실패")).when(notificationRepository)
+				.deleteCreatedBefore(NOW.minusDays(90));
+
+		notificationCleanupService.deleteExpiredNotifications();
+
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId()))).isEmpty();
+	}
+
+	@Test
+	void 토큰_정리가_실패해도_알림_삭제는_커밋된다() {
+		moveClockTo(NOW.minusDays(91));
+		Notification expired = saveNotification("91일 전");
+		moveClockTo(NOW);
+		doThrow(new IllegalStateException("토큰 삭제 실패")).when(deviceTokenRepository)
+				.deleteLastRegisteredBefore(NOW.minusDays(60));
+
+		assertThat(notificationCleanupService.deleteExpiredNotifications()).isEqualTo(1);
+
+		assertThat(notificationRepository.findById(expired.getId())).isEmpty();
+	}
+
 	private void moveClockTo(LocalDateTime time) {
 		clock.advance(Duration.between(clock.instant(), time.atZone(PerformanceStatus.ZONE).toInstant()));
 	}
 
-	private Notification saveNotification(User user, Theatre theatre, String name) {
+	private Notification saveNotification(String name) {
 		Performance performance = performanceRepository.save(Performance.builder()
 				.kopisId("PF-NOTIFICATION-CLEANUP-" + name)
 				.name(name)
 				.theatre(theatre)
 				.build());
+		performances.add(performance);
 		return notificationRepository.save(new Notification(user, performance, NotificationType.START_REMINDER,
 				LocalDateTime.now(clock).toLocalDate().plusDays(1), "공연이 내일 시작해요."));
 	}
