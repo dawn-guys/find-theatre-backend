@@ -32,4 +32,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 			where n.user.id = :userId and n.read = false
 			""")
 	void markAllReadByUserId(@Param("userId") Long userId, @Param("updatedAt") LocalDateTime updatedAt);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from Notification n where n.createdAt < :cutoff")
+	int deleteCreatedBefore(@Param("cutoff") LocalDateTime cutoff);
 }

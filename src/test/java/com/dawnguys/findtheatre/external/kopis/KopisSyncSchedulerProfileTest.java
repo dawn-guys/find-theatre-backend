@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.ListedCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.SliceCounts;
 import com.dawnguys.findtheatre.external.kopis.KopisSyncResult.Status;
+import com.dawnguys.findtheatre.notification.ReminderGenerator;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -62,6 +63,10 @@ class KopisSyncSchedulerProfileTest {
         @MockitoBean
         private KopisClient kopisClient;
 
+        // dev에서는 앱 준비 시 보충 실행이 예약될 수 있으므로 실제 알림 생성을 막는다.
+        @MockitoBean
+        private ReminderGenerator reminderGenerator;
+
         @Autowired
         private KopisApiKeyCheck kopisApiKeyCheck;
 
@@ -82,7 +87,10 @@ class KopisSyncSchedulerProfileTest {
             List<String> cronExpressions = scheduledTaskHolder.getScheduledTasks().stream()
                     .map(scheduledTask -> scheduledTask.getTask())
                     .filter(CronTask.class::isInstance)
-                    .map(task -> ((CronTask) task).getExpression())
+                    .map(CronTask.class::cast)
+                    // Spring이 실행 객체를 감싸므로 원본 메서드 이름을 담은 작업 문자열로 고른다.
+                    .filter(task -> task.toString().startsWith(KopisSyncScheduler.class.getName() + "."))
+                    .map(CronTask::getExpression)
                     .toList();
 
             assertThat(cronExpressions).containsExactly("0 0 6 * * *");
