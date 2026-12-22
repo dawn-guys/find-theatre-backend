@@ -11,9 +11,9 @@
 
 - **예매 오픈 알림은 이번에 없다.** 예매 오픈일 데이터 출처가 없다. 알림은 찜한 공연의 "내일 시작"과 "3일 뒤 종료" 두 종류다. 목 데이터의 "예매 오픈이 하루 남았습니다" 문구는 실제로 오지 않는다.
 - **알림 목록 응답** `GET /api/notifications`: 최근 90일 알림을 최신순으로 한 번에 준다(최대 200개, 페이지네이션 없음).
-  - 항목: `id`(number), `type`(`START_REMINDER` | `END_REMINDER`), `performanceId`(number), `performanceName`, `message`, `read`, `createdAt`(기존 API와 같이 오프셋 없는 KST 시각, 예: `2026-12-20T10:00:00`)
+  - 항목: `id`(number), `type`(`START_REMINDER` | `END_REMINDER`), `performanceId`(number), `performanceName`, `message`, `read`, `createdAt`(KST 오프셋을 붙인 시각, 예: `2026-12-20T10:00:00+09:00`. 찜 API의 `wishedAt`과 같은 방식)
   - 화면의 `highlight`는 `performanceName`, `body`는 `message`에 해당한다. `message`는 공연명 뒤에 붙는 문구다(예: `공연이 내일 시작해요.`).
-- **안 읽은 개수** `GET /api/notifications/unread-count` → `{"count": 2}`. 헤더 종 아이콘의 점에 쓴다.
+- **안 읽은 개수** `GET /api/notifications/unread-count` → `{"count": 2}`. 헤더 종 아이콘의 점에 쓴다. 목록과 같이 최근 90일 안의 알림만 센다.
 - **읽음 처리 시점은 프론트가 정한다.** 하나 읽음 `PATCH /api/notifications/{id}/read`과 전체 읽음 `PATCH /api/notifications/read-all`을 둘 다 제공한다. 행을 클릭할 때 하나 읽음을 부를지, 알림함에 들어올 때 전체 읽음을 부를지 정해서 알려 달라.
 - **알림 설정** `GET`/`PUT /api/notification-settings` `{"startReminder": true, "endReminder": true}`. 설정 화면을 만들지는 프론트가 정한다.
 - **웹 푸시를 위해 프론트가 할 일**
@@ -40,6 +40,11 @@ S2 정상: 안 읽은 개수 [테스트]
 - Given A의 알림 3개 중 1개가 읽음 상태
 - When  A가 `GET /api/notifications/unread-count`
 - Then  `{"count": 2}`
+
+S2-1 경계: 90일 지난 알림은 세지 않음 [테스트]
+- Given A의 안 읽은 알림이 90일 1초 전, 정확히 90일 전, 지금 하나씩
+- When  A가 `GET /api/notifications/unread-count`
+- Then  `{"count": 2}` (목록에 보이는 알림과 같다)
 
 S3 실패: 미인증 [테스트]
 - Given 토큰 없이
@@ -220,7 +225,7 @@ dev 서버에 스키마와 Firebase 키를 넣고 실제 푸시가 도착하는�
 
 S25 스키마 [명령]
 - Given dev DB 백업 완료
-- When  `docs/sql/002_notifications.sql`을 `docs/sql/README.md`의 방식(`--single-transaction`, `ON_ERROR_STOP`)으로 적용
+- When  `docs/sql/002_notifications.sql`(PR 1 머지 뒤)과 `003_device_tokens.sql`(PR 3 머지 뒤)을 `docs/sql/README.md`의 방식(`--single-transaction`, `ON_ERROR_STOP`)으로 적용
 - Then  종료 코드 0, 확인 쿼리로 세 테이블과 `ON DELETE CASCADE` 외래키가 보인다
 
 S26 실제 도착 [직접]
@@ -241,7 +246,7 @@ S26 실제 도착 [직접]
 
 ## 작업 순서
 1. 알림 테이블과 알림함 API — S1~S6, S24
-   - 파일: `notification/Notification.java`, `NotificationType.java`, `NotificationRepository.java`, `NotificationService.java`, `NotificationController.java`, `notification/dto/*`, `common/exception/ErrorCode.java`(`NOTIFICATION_NOT_FOUND` 추가), `docs/sql/002_notifications.sql`(`notifications`), `docs/sql/README.md`(파일 표)
+   - 파일: `notification/Notification.java`, `NotificationType.java`, `NotificationRepository.java`, `NotificationService.java`, `NotificationController.java`, `notification/dto/*`, `common/exception/ErrorCode.java`(`NOTIFICATION_NOT_FOUND` 추가), `docs/sql/002_notifications.sql`(`notifications`, `target_date` 포함 최종 형태), `docs/sql/README.md`(파일 표)
    - 확인: `./gradlew test --tests '*Notification*'`
 2. 알림 설정 API — S7, S8, S24-2
    - 파일: `notification/NotificationSetting.java`, `NotificationSettingRepository.java`, `NotificationSettingService.java`, `NotificationSettingController.java`, dto, `docs/sql/002_notifications.sql`(`notification_settings` 추가)
@@ -251,10 +256,10 @@ S26 실제 도착 [직접]
    - 확인: `./gradlew test --tests '*Reminder*' --tests '*NotificationCleanup*'`
    - S13의 "발송 요청 0건"은 새 알림 id가 0개인 것으로 확인한다. 실제 발송 경로는 4단계 S17~S20이 확인한다.
 4. 기기 토큰과 FCM 발송 — S14~S22, S23(토큰 부분), S24-3
-   - 파일: `build.gradle`(`com.google.firebase:firebase-admin`), `notification/DeviceToken.java`, `DeviceTokenRepository.java`, `DeviceTokenService.java`, `DeviceTokenController.java`, `NotificationDispatcher.java`(토큰 조회와 발송), `PushSender.java`(인터페이스), `LoggingPushSender.java`, `FcmPushSender.java`, `config/FirebaseConfig.java`, `docs/sql/002_notifications.sql`(`device_tokens` 추가), `application.yml`(`app.firebase.credentials-path`, `app.front-base-url`), `docs/docker/configuration.md`(새 환경변수)
+   - 파일: `build.gradle`(`com.google.firebase:firebase-admin`), `notification/DeviceToken.java`, `DeviceTokenRepository.java`, `DeviceTokenService.java`, `DeviceTokenController.java`, `NotificationDispatcher.java`(토큰 조회와 발송), `PushSender.java`(인터페이스), `LoggingPushSender.java`, `FcmPushSender.java`, `config/FirebaseConfig.java`, `docs/sql/003_device_tokens.sql`(`device_tokens`), `application.yml`(`app.firebase.credentials-path`, `app.front-base-url`), `docs/docker/configuration.md`(새 환경변수)
    - 확인: `./gradlew build`, `./gradlew bootRun`(S21)
 
-`002_notifications.sql`은 단계마다 테이블을 더해 가고, 서버에는 PR이 머지된 뒤 한 번만 적용한다.
+`002_notifications.sql`은 PR 1에서 알림·설정 테이블의 최종 형태로 확정하고, 서버에는 PR이 머지된 뒤 한 번만 적용한다. 이후 변경은 새 번호 스크립트로 하며, `device_tokens`는 PR 3의 `003_device_tokens.sql`로 추가한다. 같은 번호 스크립트를 다시 고치면 `deploy.sh`가 다시 멈추고, 재적용은 `already exists`로 실패하기 때문이다(PR #79 리뷰).
 
 dev 서버 적용(S25, S26)은 코드 변경이 없는 사람 작업이다. 순서는 아래와 같다.
 1. 팀 공용 Google 계정으로 Firebase 프로젝트를 만들고, 웹 앱을 등록하고, VAPID 키를 만든다. `firebaseConfig`와 VAPID 공개 키는 프론트 담당자에게 넘긴다.
@@ -300,8 +305,8 @@ dev 서버 적용(S25, S26)은 코드 변경이 없는 사람 작업이다. 순�
 - `Performance`에는 `startDate`, `endDate`, `openRun`이 있고 예매 오픈 일시 필드는 없다.
 - `Wishlist`는 user↔performance이고, 찜 외래키는 DB에서 `ON DELETE CASCADE`다(`docs/sql/wishlists.sql`). `UserService.deleteUser()`는 `userRepository.delete(user)`만 부른다.
 - KOPIS 동기화는 prod 04:00, dev 06:00(KST)이고 `@Profile({"dev","prod"})`다(`KopisSyncScheduler`). `@EnableScheduling`은 `config/SchedulingConfig`에 있다.
-- 서버는 `ddl-auto: validate`라 스키마는 `docs/sql`의 번호 스크립트로 적용한다. 다음 번호는 `002`다. validate는 `ON DELETE` 동작을 검사하지 않으므로 확인 쿼리로 직접 본다(`docs/sql/README.md`).
+- 서버는 `ddl-auto: validate`라 스키마는 `docs/sql`의 번호 스크립트로 적용한다. 알림은 `002`(알림·설정)와 `003`(기기 토큰)을 쓴다. validate는 `ON DELETE` 동작을 검사하지 않으므로 확인 쿼리로 직접 본다(`docs/sql/README.md`).
 - 인증 사용자는 `@AuthenticationPrincipal Long userId`로 받고, 오류는 `ErrorCode` + ProblemDetail(RFC 9457)로 낸다(`WishlistController`).
-- 시각은 `config/ClockConfig`의 `Clock` 빈과 `PerformanceStatus.today(Clock)`로 KST 기준을 쓴다. `BaseEntity.createdAt`은 `LocalDateTime`(KST 벽시계)이라 응답에 오프셋이 붙지 않는다.
+- 시각은 `config/ClockConfig`의 `Clock` 빈과 `PerformanceStatus.today(Clock)`로 KST 기준을 쓴다. `BaseEntity.createdAt`은 `LocalDateTime`(KST 벽시계)이므로, 응답에서는 `common/util/KstTime.toOffsetDateTime`으로 `+09:00`을 붙인다(찜 API와 같다).
 - Maven Central의 `com.google.firebase:firebase-admin` 최신 버전은 9.12.0이고 이것을 쓴다(2026-12-19 다시 조회, 처음 적은 9.9.0은 틀렸다). firebase-admin은 Jackson 2를 끌어와 Spring Boot 4의 Jackson 3과 함께 들어간다([firebase-admin-java#1231](https://github.com/firebase/firebase-admin-java/issues/1231), 열린 이슈). 그 밖의 충돌(Netty, Guava 등)은 **확인 안 함**이다. 4단계 시작 때 `./gradlew dependencies`와 `contextLoads`로 확인한다.
 - FCM 문서 확인(2026-12-19): 메시지는 기본 최대 4주 보관된다([lifespan](https://firebase.google.com/docs/cloud-messaging/customize-messages/setting-message-lifespan)). 270일 비활성 만료는 Android 규칙이고, 웹 토큰은 `getToken()`을 부를 때만 갱신되며, 오래된 토큰의 기준은 서비스가 정한다(기본 1개월, [manage-tokens](https://firebase.google.com/docs/cloud-messaging/manage-tokens)). 프론트가 접속마다 다시 등록하므로 60일 정리 기준을 유지한다. `INVALID_ARGUMENT`는 "message too big, invalid data key, invalid TTL"에도 나온다([ErrorCode](https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)). `UNREGISTERED`만 삭제 사유로 보는 결정과 맞다.
