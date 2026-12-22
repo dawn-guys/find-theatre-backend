@@ -53,6 +53,10 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | `NAVER_MAP_CLIENT_ID` | 예 | 기능 사용 시 | 빈 값 | 네이버 지도(NCP Maps) |
 | `NAVER_MAP_CLIENT_SECRET` | 예 | 기능 사용 시 | 빈 값 | |
 | `HOLIDAY_API_KEY` | 예 | 기능 사용 시 | 빈 값 | 공휴일 조회(공공데이터포털 한국천문연구원 특일 정보). 일반 인증키는 Encoding·Decoding 어느 쪽을 넣어도 된다. 없으면 `GET /api/holidays`가 503을 돌려준다 |
+| `FIREBASE_CREDENTIALS_PATH` | 아니오(경로) | 기능 사용 시 | 빈 값 | Firebase 서비스 계정 JSON 파일의 경로. 서버에는 컨테이너 안의 경로를 넣는다. 비워 두면 로그 발송기를 쓴다 |
+| `APP_FRONT_BASE_URL` | 아니오 | 서버 필수 | local: `http://localhost:3000` | 웹 푸시를 눌렀을 때 열 주소의 앞부분. 공연 상세 경로 `/detail/{performanceId}`를 붙인다 |
+
+Firebase 서비스 계정 JSON은 Git에 커밋하지 않는다. 서버 호스트에 파일 권한을 `600`으로 설정해 두고 애플리케이션 컨테이너에 읽기 전용으로 마운트한다. 경로를 지정한 파일을 읽을 수 없으면 앱이 시작되지 않는다.
 
 비밀이 아닌 설정(JWT 만료 시간, 메일 호스트·포트, 카카오 provider 주소, OAuth scope 등)은 `application.yml`에 커밋돼 있다.
 

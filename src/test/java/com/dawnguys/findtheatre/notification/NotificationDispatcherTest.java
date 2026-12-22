@@ -1,0 +1,287 @@
+package com.dawnguys.findtheatre.notification;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
+
+import com.dawnguys.findtheatre.notification.dto.NotificationResponse;
+import com.dawnguys.findtheatre.performance.Performance;
+import com.dawnguys.findtheatre.performance.PerformanceRepository;
+import com.dawnguys.findtheatre.performance.PerformanceStatus;
+import com.dawnguys.findtheatre.support.MutableClock;
+import com.dawnguys.findtheatre.theatre.Theatre;
+import com.dawnguys.findtheatre.theatre.TheatreRepository;
+import com.dawnguys.findtheatre.user.User;
+import com.dawnguys.findtheatre.user.UserRepository;
+import com.dawnguys.findtheatre.wishlist.Wishlist;
+import com.dawnguys.findtheatre.wishlist.WishlistRepository;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+@SpringBootTest(properties = {
+		"spring.main.allow-bean-definition-overriding=true",
+		"app.firebase.credentials-path=",
+		"app.notification.dispatch-batch-size=2"
+})
+@ActiveProfiles({"local", "test"})
+@ExtendWith(OutputCaptureExtension.class)
+class NotificationDispatcherTest {
+
+	private static final LocalDate TODAY = LocalDate.of(2026, 12, 20);
+
+	@TestConfiguration
+	static class PushTestConfig {
+
+		@Bean
+		MutableClock clock() {
+			return new MutableClock(TODAY.atTime(10, 0).atZone(PerformanceStatus.ZONE).toInstant(),
+					PerformanceStatus.ZONE);
+		}
+
+		@Bean
+		@Primary
+		FakePushSender fakePushSender() {
+			return new FakePushSender();
+		}
+	}
+
+	@Autowired
+	private ReminderGenerator reminderGenerator;
+
+	@Autowired
+	private NotificationDispatcher notificationDispatcher;
+
+	@MockitoSpyBean
+	private NotificationRepository notificationRepository;
+
+	@Autowired
+	private NotificationService notificationService;
+
+	@Autowired
+	private DeviceTokenService deviceTokenService;
+
+	@MockitoSpyBean
+	private DeviceTokenRepository deviceTokenRepository;
+
+	@Autowired
+	private WishlistRepository wishlistRepository;
+
+	@Autowired
+	private PerformanceRepository performanceRepository;
+
+	@Autowired
+	private TheatreRepository theatreRepository;
+
+	@Autowired
+	private UserRepository userRepository;
+
+	@Autowired
+	private FakePushSender sender;
+
+	private final List<Wishlist> wishlists = new ArrayList<>();
+	private final List<User> extraUsers = new ArrayList<>();
+	private Theatre theatre;
+	private Performance performance;
+	private User user;
+	private User otherUser;
+
+	@BeforeEach
+	void setUp() {
+		sender.requests.clear();
+		sender.errors = Map.of();
+		sender.failingToken = null;
+		sender.failure = null;
+		user = userRepository.save(new User("push-dispatch-owner@example.com", "encoded"));
+		otherUser = userRepository.save(new User("push-dispatch-other@example.com", "encoded"));
+		theatre = theatreRepository.save(Theatre.builder().kopisId("FC-PUSH-DISPATCH").name("푸시 발송 테스트 극장").build());
+		performance = performanceRepository.save(Performance.builder().kopisId("PF-PUSH-DISPATCH")
+				.name("X").startDate(TODAY.plusDays(1)).theatre(theatre).build());
+		wishlists.add(wishlistRepository.save(new Wishlist(user, performance)));
+	}
+
+	@AfterEach
+	void tearDown() {
+		wishlistRepository.deleteAll(wishlists);
+		userRepository.deleteAll(List.of(user, otherUser));
+		userRepository.deleteAll(extraUsers);
+		performanceRepository.delete(performance);
+		theatreRepository.delete(theatre);
+	}
+
+	@Test
+	void S17_알림을_사용자의_모든_토큰에_공연_정보와_함께_한_번_보낸다() {
+		register(user, "tok-1", "tok-2");
+
+		List<Long> ids = reminderGenerator.generate();
+
+		assertThat(ids).hasSize(1);
+		assertThat(sender.requests).singleElement().satisfies(request -> {
+			assertThat(request.tokens()).containsExactlyInAnyOrder("tok-1", "tok-2");
+			assertThat(request.title()).isEqualTo("X");
+			assertThat(request.body()).isEqualTo("공연이 내일 시작해요.");
+			assertThat(request.data()).isEqualTo(Map.of(
+					"type", "START_REMINDER",
+					"performanceId", performance.getId().toString(),
+					"notificationId", ids.getFirst().toString()));
+			assertThat(request.clickUrl()).isEqualTo("http://localhost:3000/detail/" + performance.getId());
+		});
+	}
+
+	@Test
+	void S18_등록_해제_토큰만_삭제하고_다른_오류는_토큰을_가려_경고한다(CapturedOutput output) {
+		register(user, "tok-1", "tok-dead", "tok-bad");
+		sender.errors = Map.of("tok-dead", "UNREGISTERED", "tok-bad", "INVALID_ARGUMENT");
+
+		reminderGenerator.generate();
+
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-1", "tok-bad");
+		assertThat(output.getAll()).containsPattern(
+				"(?m)^.*\\bWARN\\b.*웹 푸시 토큰 발송 실패 .*토큰: tok-ba…, 오류 코드: INVALID_ARGUMENT");
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void S19_한_사용자의_발송_예외를_기록하고_다음_알림을_보낸다(boolean fcmFailure, CapturedOutput output) {
+		register(user, "tok-a");
+		register(otherUser, "tok-b");
+		wishlists.add(wishlistRepository.save(new Wishlist(otherUser, performance)));
+		sender.failingToken = "tok-a";
+		String fcmDetail = "FCM 멀티캐스트 요청 실패 (MessagingErrorCode: UNAVAILABLE, ErrorCode: UNAVAILABLE, HTTP 상태: 503)";
+		sender.failure = fcmFailure ? new PushSendException(fcmDetail) : new IllegalStateException("발송 실패");
+
+		List<Long> ids = reminderGenerator.generate();
+
+		assertThat(ids).hasSize(2);
+		assertThat(sender.requests).extracting(PushSender.Request::tokens)
+				.containsExactly(List.of("tok-a"), List.of("tok-b"));
+		NotificationResponse failed = getReminder(user);
+		NotificationResponse sent = getReminder(otherUser);
+		assertThat(ids).containsExactlyInAnyOrder(failed.id(), sent.id());
+		assertThat(sender.requests.getLast().data()).containsEntry("notificationId", sent.id().toString());
+		String expectedDetail = fcmFailure ? fcmDetail : "IllegalStateException";
+		String expectedLog = "웹 푸시 발송 실패 (알림 ID: " + failed.id() + ", 사용자 ID: " + user.getId()
+				+ ", 예외: " + expectedDetail + ")";
+		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*" + Pattern.quote(expectedLog));
+	}
+
+	@Test
+	void S20_토큰이_없으면_알림함에만_생성된다() {
+		List<Long> ids = reminderGenerator.generate();
+
+		assertThat(ids).containsExactly(getReminder(user).id());
+		assertThat(sender.requests).isEmpty();
+	}
+
+	@Test
+	void 알림과_사용자를_두_건씩_조회해_알림_다섯_건을_모두_발송한다() {
+		List<Long> ids = saveFiveReminders();
+		doThrow(new IllegalStateException("알림 조회 크기 초과")).when(notificationRepository)
+				.findForDispatch(argThat(batch -> batch.size() > 2));
+		doThrow(new IllegalStateException("사용자 조회 크기 초과")).when(deviceTokenRepository)
+				.findByUserIdIn(argThat(batch -> batch.size() > 2));
+
+		notificationDispatcher.dispatch(ids);
+
+		assertThat(sentNotificationIds()).containsExactlyInAnyOrderElementsOf(ids);
+	}
+
+	@Test
+	void 첫_묶음_조회가_실패해도_다음_묶음의_알림을_발송한다(CapturedOutput output) {
+		List<Long> ids = saveFiveReminders();
+		doThrow(new IllegalStateException("첫 묶음 조회 실패")).when(notificationRepository)
+				.findForDispatch(ids.subList(0, 2));
+
+		notificationDispatcher.dispatch(ids);
+
+		assertThat(sentNotificationIds()).containsExactlyInAnyOrderElementsOf(ids.subList(2, 5));
+		assertThat(output.getAll())
+				.containsPattern("(?m)^.*\\bERROR\\b.*웹 푸시 대상 조회 실패 \\(알림 2건\\)")
+				.contains("java.lang.IllegalStateException: 첫 묶음 조회 실패");
+	}
+
+	@Test
+	void 등록_해제_토큰을_두_건씩_나눠_모두_삭제한다() {
+		register(user, "tok-1", "tok-2", "tok-3", "tok-4", "tok-5");
+		sender.errors = Map.of("tok-1", "UNREGISTERED", "tok-2", "UNREGISTERED", "tok-3", "UNREGISTERED",
+				"tok-4", "UNREGISTERED", "tok-5", "UNREGISTERED");
+		Long id = saveReminder(user);
+		doThrow(new IllegalStateException("토큰 삭제 크기 초과")).when(deviceTokenRepository)
+				.deleteByTokens(argThat(batch -> batch.size() > 2));
+
+		notificationDispatcher.dispatch(List.of(id));
+
+		assertThat(sentNotificationIds()).containsExactly(id);
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId()))).isEmpty();
+	}
+
+	private List<Long> saveFiveReminders() {
+		List<Long> ids = new ArrayList<>();
+		for (int index = 1; index <= 5; index++) {
+			User owner = userRepository.save(new User("push-batch-" + index + "@example.com", "encoded"));
+			extraUsers.add(owner);
+			register(owner, "tok-batch-" + index);
+			ids.add(saveReminder(owner));
+		}
+		return ids;
+	}
+
+	private Long saveReminder(User owner) {
+		return notificationRepository.save(new Notification(owner, performance, NotificationType.START_REMINDER,
+				performance.getStartDate(), "공연이 내일 시작해요.")).getId();
+	}
+
+	private List<Long> sentNotificationIds() {
+		return sender.requests.stream().map(request -> Long.valueOf(request.data().get("notificationId"))).toList();
+	}
+
+	private void register(User owner, String... tokens) {
+		for (String token : tokens) {
+			deviceTokenService.register(owner.getId(), token);
+		}
+	}
+
+	private NotificationResponse getReminder(User owner) {
+		List<NotificationResponse> notifications = notificationService.getNotifications(owner.getId());
+		assertThat(notifications).hasSize(1);
+		NotificationResponse notification = notifications.getFirst();
+		assertThat(notification.type()).isEqualTo(NotificationType.START_REMINDER);
+		assertThat(notification.performanceId()).isEqualTo(performance.getId());
+		return notification;
+	}
+
+	static class FakePushSender implements PushSender {
+
+		private final List<Request> requests = new ArrayList<>();
+		private Map<String, String> errors = Map.of();
+		private String failingToken;
+		private RuntimeException failure;
+
+		@Override
+		public List<Result> send(Request request) {
+			requests.add(request);
+			if (failingToken != null && request.tokens().contains(failingToken)) {
+				throw failure;
+			}
+			return request.tokens().stream().map(token -> new Result(token, errors.get(token))).toList();
+		}
+	}
+}
