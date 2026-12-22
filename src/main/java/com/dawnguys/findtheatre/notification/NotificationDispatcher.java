@@ -1,9 +1,5 @@
 package com.dawnguys.findtheatre.notification;
 
-import static java.util.stream.Collectors.groupingBy;
-import static java.util.stream.Collectors.mapping;
-import static java.util.stream.Collectors.toList;
-
 import com.dawnguys.findtheatre.notification.NotificationRepository.PushNotification;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import java.time.Clock;
@@ -55,12 +51,13 @@ public class NotificationDispatcher {
 
 	public void dispatch(List<Long> notificationIds) {
 		int consecutiveFailures = 0;
+		Set<String> unregisteredTokens = new HashSet<>();
 		for (int start = 0; start < notificationIds.size(); start += batchSize) {
 			int end = Math.min(start + batchSize, notificationIds.size());
 			List<Long> batch = notificationIds.subList(start, end);
 			BatchResult result;
 			try {
-				result = dispatchBatch(batch, consecutiveFailures);
+				result = dispatchBatch(batch, consecutiveFailures, unregisteredTokens);
 			} catch (RuntimeException exception) {
 				log.error("웹 푸시 대상 조회 실패 (알림 {}건)", batch.size(), exception);
 				continue;
@@ -70,27 +67,17 @@ public class NotificationDispatcher {
 			if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
 				int skipped = result.remainingInBatch() + notificationIds.size() - end;
 				log.error("웹 푸시 발송 중단 (연속 실패: {}건, 건너뛴 알림: {}건)", consecutiveFailures, skipped);
-				return;
+				break;
 			}
 		}
+		deleteUnregisteredTokens(List.copyOf(unregisteredTokens));
 	}
 
-	private BatchResult dispatchBatch(List<Long> notificationIds, int consecutiveFailures) {
+	private BatchResult dispatchBatch(List<Long> notificationIds, int consecutiveFailures, Set<String> unregisteredTokens) {
 		List<PushNotification> notifications = notificationRepository.findForDispatch(notificationIds);
-		if (notifications.isEmpty()) {
-			return new BatchResult(consecutiveFailures, 0);
-		}
-
-		List<Long> userIds = notifications.stream().map(PushNotification::getUserId).distinct().toList();
-		List<DeviceToken> tokens = deviceTokenRepository.findByUserIdIn(userIds);
-		Map<Long, List<String>> tokensByUser = deviceTokenSessionService.keepConnected(tokens).stream()
-				.collect(groupingBy(token -> token.getUser().getId(), mapping(DeviceToken::getToken, toList())));
-
-		Set<String> unregisteredTokens = new HashSet<>();
 		int remaining = notifications.size();
 		for (PushNotification notification : notifications) {
-			List<String> recipientTokens = tokensByUser.getOrDefault(notification.getUserId(), List.of());
-			consecutiveFailures = switch (send(notification, recipientTokens, unregisteredTokens)) {
+			consecutiveFailures = switch (send(notification, unregisteredTokens)) {
 				case SUCCESS -> 0;
 				case FAILED -> consecutiveFailures + 1;
 				case SKIPPED -> consecutiveFailures;
@@ -100,7 +87,6 @@ public class NotificationDispatcher {
 				break;
 			}
 		}
-		deleteUnregisteredTokens(List.copyOf(unregisteredTokens));
 		return new BatchResult(consecutiveFailures, remaining);
 	}
 
@@ -116,14 +102,29 @@ public class NotificationDispatcher {
 		}
 	}
 
-	private SendOutcome send(PushNotification notification, List<String> tokens, Set<String> unregisteredTokens) {
-		List<String> registeredTokens = tokens.stream().filter(token -> !unregisteredTokens.contains(token)).toList();
-		if (registeredTokens.isEmpty()) {
-			return SendOutcome.SKIPPED;
-		}
+	private SendOutcome send(PushNotification notification, Set<String> unregisteredTokens) {
 		SendOutcome outcome = SendOutcome.SKIPPED;
 		try {
-			long ttlSeconds = remainingSeconds(notification);
+			Instant expiresAt = expiresAt(notification);
+			long ttlSeconds = Duration.between(clock.instant(), expiresAt).toSeconds();
+			if (ttlSeconds <= 0) {
+				log.debug("만료된 웹 푸시 발송 생략 (알림 ID: {})", notification.getId());
+				return SendOutcome.SKIPPED;
+			}
+			List<String> registeredTokens;
+			try {
+				List<DeviceToken> tokens = deviceTokenRepository.findByUserId(notification.getUserId()).stream()
+						.filter(token -> !unregisteredTokens.contains(token.getToken())).toList();
+				registeredTokens = deviceTokenSessionService.keepConnected(tokens).stream()
+						.map(DeviceToken::getToken).toList();
+			} catch (RuntimeException exception) {
+				log.error("웹 푸시 대상 조회 실패 (알림 ID: {})", notification.getId(), exception);
+				return SendOutcome.FAILED;
+			}
+			if (registeredTokens.isEmpty()) {
+				return SendOutcome.SKIPPED;
+			}
+			ttlSeconds = Duration.between(clock.instant(), expiresAt).toSeconds();
 			if (ttlSeconds <= 0) {
 				log.debug("만료된 웹 푸시 발송 생략 (알림 ID: {})", notification.getId());
 				return SendOutcome.SKIPPED;
@@ -137,7 +138,6 @@ public class NotificationDispatcher {
 					notification.getMessage(), data, frontBaseUrl + "/detail/" + performanceId,
 					Duration.ofSeconds(Math.min(ttlSeconds, MAX_TTL_SECONDS)));
 
-			// 연속 실패는 발송기 호출에서 예외가 난 경우에만 센다.
 			outcome = SendOutcome.FAILED;
 			List<PushSender.Result> results = pushSender.send(request);
 			outcome = SendOutcome.SUCCESS;
@@ -159,14 +159,13 @@ public class NotificationDispatcher {
 		return outcome;
 	}
 
-	private long remainingSeconds(PushNotification notification) {
+	private Instant expiresAt(PushNotification notification) {
 		LocalDate targetDate = notification.getTargetDate();
 		LocalDate expiryDate = switch (notification.getNotificationType()) {
 			case START_REMINDER -> targetDate;
 			case END_REMINDER -> targetDate.plusDays(1);
 		};
-		Instant expiresAt = expiryDate.atStartOfDay(PerformanceStatus.ZONE).toInstant();
-		return Duration.between(clock.instant(), expiresAt).toSeconds();
+		return expiryDate.atStartOfDay(PerformanceStatus.ZONE).toInstant();
 	}
 
 	private String tokenPrefix(String token) {

@@ -123,7 +123,7 @@ class DeviceTokenControllerTest {
 		register(otherUser, "tok-1");
 
 		assertThat(tokensFor(user)).isEmpty();
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId(), otherUser.getId())))
+		assertThat(tokensFor(otherUser))
 				.singleElement().satisfies(token -> {
 					assertThat(token.getId()).isEqualTo(tokenId);
 					assertThat(token.getToken()).isEqualTo("tok-1");
@@ -196,7 +196,7 @@ class DeviceTokenControllerTest {
 	}
 
 	private List<DeviceToken> tokensFor(User owner) {
-		return deviceTokenRepository.findByUserIdIn(List.of(owner.getId()));
+		return deviceTokenRepository.findByUserId(owner.getId());
 	}
 
 	private void register(User owner, String token) throws Exception {

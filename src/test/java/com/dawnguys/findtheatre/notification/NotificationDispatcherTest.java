@@ -3,9 +3,12 @@ package com.dawnguys.findtheatre.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,6 +24,12 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import com.dawnguys.findtheatre.wishlist.Wishlist;
 import com.dawnguys.findtheatre.wishlist.WishlistRepository;
+import com.google.firebase.ErrorCode;
+import com.google.firebase.messaging.BatchResponse;
+import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
+import com.google.firebase.messaging.MulticastMessage;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,12 +39,15 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -80,6 +92,9 @@ class NotificationDispatcherTest {
 
 	@Autowired
 	private MutableClock clock;
+
+	@Autowired
+	private DeviceTokenSessionService deviceTokenSessionService;
 
 	@Autowired
 	private NotificationDispatcher notificationDispatcher;
@@ -129,6 +144,7 @@ class NotificationDispatcherTest {
 		sender.errors = Map.of();
 		sender.failingTokens = Set.of();
 		sender.failure = null;
+		sender.onSend = request -> {};
 		user = userRepository.save(new User("push-dispatch-owner@example.com", "encoded"));
 		otherUser = userRepository.save(new User("push-dispatch-other@example.com", "encoded"));
 		theatre = theatreRepository.save(Theatre.builder().kopisId("FC-PUSH-DISPATCH").name("푸시 발송 테스트 극장").build());
@@ -161,7 +177,7 @@ class NotificationDispatcherTest {
 
 		assertThat(sender.requests).singleElement().satisfies(request ->
 				assertThat(request.tokens()).containsExactly("tok-new"));
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactly("tok-new");
 		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), Date.from(oldRegistration));
 		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), Date.from(newRegistration));
@@ -173,7 +189,7 @@ class NotificationDispatcherTest {
 		Instant originalTime = GENERATION_TIME.minus(Duration.ofHours(2));
 		moveClockTo(originalTime);
 		register(user, "tok-old");
-		Long tokenId = deviceTokenRepository.findByUserIdIn(List.of(user.getId())).getFirst().getId();
+		Long tokenId = deviceTokenRepository.findByUserId(user.getId()).getFirst().getId();
 		User newOwner = ownerChanged ? otherUser : user;
 		Instant newTime = ownerChanged ? originalTime : GENERATION_TIME;
 		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), Date.from(originalTime))).thenAnswer(invocation -> {
@@ -186,7 +202,8 @@ class NotificationDispatcherTest {
 		generateAtTen();
 
 		assertThat(sender.requests).isEmpty();
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId(), otherUser.getId())))
+		assertThat(Stream.concat(deviceTokenRepository.findByUserId(user.getId()).stream(),
+				deviceTokenRepository.findByUserId(otherUser.getId()).stream()))
 				.singleElement().satisfies(token -> {
 					assertThat(token.getId()).isEqualTo(tokenId);
 					assertThat(token.getUser().getId()).isEqualTo(newOwner.getId());
@@ -199,7 +216,7 @@ class NotificationDispatcherTest {
 		Instant oldRegistration = GENERATION_TIME.minus(Duration.ofHours(2));
 		moveClockTo(oldRegistration);
 		register(user, "tok-old");
-		DeviceToken oldToken = deviceTokenRepository.findByUserIdIn(List.of(user.getId())).getFirst();
+		DeviceToken oldToken = deviceTokenRepository.findByUserId(user.getId()).getFirst();
 		moveClockTo(GENERATION_TIME.minus(Duration.ofMinutes(1)));
 		register(user, "tok-new");
 		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), Date.from(oldRegistration))).thenReturn(true);
@@ -216,7 +233,27 @@ class NotificationDispatcherTest {
 	}
 
 	@Test
-	void S16_3_로그인_조회가_실패한_묶음은_발송하거나_토큰을_삭제하지_않는다(CapturedOutput output) {
+	void S16_1_앞_알림의_발송_중_소유자가_바뀐_토큰에는_뒤_알림을_보내지_않는다() {
+		register(user, "tok-a");
+		register(otherUser, "tok-b");
+		Long firstId = saveReminder(user);
+		Long secondId = saveReminder(otherUser);
+		sender.onSend = request -> {
+			if (request.data().get("notificationId").equals(firstId.toString())) {
+				register(user, "tok-b");
+			}
+		};
+
+		notificationDispatcher.dispatch(List.of(firstId, secondId));
+
+		assertThat(sentNotificationIds()).containsExactly(firstId);
+		assertThat(deviceTokenRepository.findByUserId(otherUser.getId())).isEmpty();
+		assertThat(deviceTokenRepository.findByUserId(user.getId())).extracting(DeviceToken::getToken)
+				.containsExactlyInAnyOrder("tok-a", "tok-b");
+	}
+
+	@Test
+	void S16_3_로그인_조회가_실패한_알림은_발송하거나_토큰을_삭제하지_않는다(CapturedOutput output) {
 		register(user, "tok-old", "tok-new");
 		when(authService.isTokenIssuedBeforeLastLogin(eq(user.getId()), any(Date.class)))
 				.thenReturn(true).thenThrow(new IllegalStateException("로그인 상태 조회 실패"));
@@ -225,10 +262,25 @@ class NotificationDispatcherTest {
 
 		assertThat(ids).containsExactly(getReminder(user).id());
 		assertThat(sender.requests).isEmpty();
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-old", "tok-new");
 		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*웹 푸시 대상 조회 실패")
 				.contains("로그인 상태 조회 실패");
+	}
+
+	@Test
+	void S16_3_로그인_조회가_세_번_연속_실패하면_남은_알림도_건너뛴다(CapturedOutput output) {
+		List<Long> ids = saveFiveReminders();
+		when(authService.isTokenIssuedBeforeLastLogin(anyLong(), any(Date.class)))
+				.thenThrow(new IllegalStateException("로그인 상태 조회 실패"));
+
+		notificationDispatcher.dispatch(ids);
+
+		verify(authService, times(3)).isTokenIssuedBeforeLastLogin(anyLong(), any(Date.class));
+		assertThat(sender.requests).isEmpty();
+		assertThat(notificationRepository.findAllById(ids)).hasSize(5);
+		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*웹 푸시 발송 중단 "
+				+ "\\(연속 실패: 3건, 건너뛴 알림: 2건\\)");
 	}
 
 	@Test
@@ -289,7 +341,7 @@ class NotificationDispatcherTest {
 
 		generateAtTen();
 
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-1", "tok-bad");
 		assertThat(output.getAll()).containsPattern(
 				"(?m)^.*\\bWARN\\b.*웹 푸시 토큰 발송 실패 .*토큰: tok-ba…, 오류 코드: INVALID_ARGUMENT");
@@ -342,6 +394,29 @@ class NotificationDispatcherTest {
 	}
 
 	@ParameterizedTest
+	@CsvSource(value = {"UNAVAILABLE, UNAVAILABLE, 503", "NULL, PERMISSION_DENIED, 403",
+			"NULL, DEADLINE_EXCEEDED, NULL"}, nullValues = "NULL")
+	void S19_2_FCM_서비스_실패_응답도_세_번이면_발송을_멈춘다(
+			MessagingErrorCode code, ErrorCode baseCode, Integer status, CapturedOutput output)
+			throws FirebaseMessagingException {
+		List<Long> ids = saveFiveReminders();
+		FirebaseMessaging messaging = mock(FirebaseMessaging.class);
+		BatchResponse failure = FcmPushSenderTest.batchWith(FcmPushSenderTest.failedResponse(code, baseCode, status));
+		when(messaging.sendEachForMulticast(any(MulticastMessage.class))).thenReturn(failure);
+		NotificationDispatcher dispatcher = new NotificationDispatcher(notificationRepository, deviceTokenRepository,
+				deviceTokenSessionService, new FcmPushSender(messaging), clock, "https://example.com", 2);
+
+		dispatcher.dispatch(ids);
+
+		verify(messaging, times(3)).sendEachForMulticast(any(MulticastMessage.class));
+		assertThat(notificationRepository.findAllById(ids)).extracting(Notification::getId)
+				.containsExactlyInAnyOrderElementsOf(ids);
+		assertThat(output.getAll().lines().filter(line -> line.contains("웹 푸시 발송 중단")).toList())
+				.singleElement().satisfies(line ->
+						assertThat(line).contains("ERROR", "연속 실패: 3건, 건너뛴 알림: 2건"));
+	}
+
+	@ParameterizedTest
 	@ValueSource(booleans = {false, true})
 	void S19_2_정상_반환은_토큰별_오류가_있어도_연속_실패를_초기화한다(boolean tokenError) {
 		List<Long> ids = saveFiveReminders();
@@ -355,7 +430,7 @@ class NotificationDispatcherTest {
 
 		assertThat(sentNotificationIds()).containsExactlyElementsOf(ids);
 		if (tokenError) {
-			assertThat(deviceTokenRepository.findByUserIdIn(List.of(extraUsers.get(2).getId()))).isEmpty();
+			assertThat(deviceTokenRepository.findByUserId(extraUsers.get(2).getId())).isEmpty();
 		}
 	}
 
@@ -368,12 +443,10 @@ class NotificationDispatcherTest {
 	}
 
 	@Test
-	void 알림과_사용자를_두_건씩_조회해_알림_다섯_건을_모두_발송한다() {
+	void 알림을_두_건씩_조회해_알림_다섯_건을_모두_발송한다() {
 		List<Long> ids = saveFiveReminders();
 		doThrow(new IllegalStateException("알림 조회 크기 초과")).when(notificationRepository)
 				.findForDispatch(argThat(batch -> batch.size() > 2));
-		doThrow(new IllegalStateException("사용자 조회 크기 초과")).when(deviceTokenRepository)
-				.findByUserIdIn(argThat(batch -> batch.size() > 2));
 
 		notificationDispatcher.dispatch(ids);
 
@@ -406,7 +479,7 @@ class NotificationDispatcherTest {
 		notificationDispatcher.dispatch(List.of(id));
 
 		assertThat(sentNotificationIds()).containsExactly(id);
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId()))).isEmpty();
+		assertThat(deviceTokenRepository.findByUserId(user.getId())).isEmpty();
 	}
 
 	private List<Long> saveFiveReminders() {
@@ -459,10 +532,12 @@ class NotificationDispatcherTest {
 		private Map<String, String> errors = Map.of();
 		private Set<String> failingTokens = Set.of();
 		private RuntimeException failure;
+		private Consumer<Request> onSend = request -> {};
 
 		@Override
 		public List<Result> send(Request request) {
 			requests.add(request);
+			onSend.accept(request);
 			if (request.tokens().stream().anyMatch(failingTokens::contains)) {
 				throw failure;
 			}

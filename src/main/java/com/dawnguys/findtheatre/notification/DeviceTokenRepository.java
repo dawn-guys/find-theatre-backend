@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> {
 
 	@EntityGraph(attributePaths = "user")
-	List<DeviceToken> findByUserIdIn(Collection<Long> userIds);
+	List<DeviceToken> findByUserId(Long userId);
 
 	@EntityGraph(attributePaths = "user")
 	List<DeviceToken> findByIdGreaterThanOrderByIdAsc(Long lastId, Pageable pageable);

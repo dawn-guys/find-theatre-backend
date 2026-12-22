@@ -118,7 +118,7 @@ class NotificationCleanupServiceTest {
 
 		notificationCleanupService.deleteExpiredNotifications();
 
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactly("tok-new");
 		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), kstDate(oldRegistration));
 		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), kstDate(newRegistration));
@@ -140,7 +140,7 @@ class NotificationCleanupServiceTest {
 
 		assertThat(notificationRepository.findById(expired.getId())).isEmpty();
 		assertThat(notificationRepository.findById(recent.getId())).isPresent();
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactly("tok-new");
 		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*로그인이 끊긴 기기 토큰 정리 실패")
 				.contains("로그인 상태 조회 실패");
@@ -176,7 +176,7 @@ class NotificationCleanupServiceTest {
 
 		notificationCleanupService.deleteExpiredNotifications();
 
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+		assertThat(deviceTokenRepository.findByUserId(user.getId()))
 				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-boundary", "tok-renewed");
 	}
 
@@ -190,7 +190,7 @@ class NotificationCleanupServiceTest {
 
 		notificationCleanupService.deleteExpiredNotifications();
 
-		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId()))).isEmpty();
+		assertThat(deviceTokenRepository.findByUserId(user.getId())).isEmpty();
 	}
 
 	@Test
