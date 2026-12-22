@@ -18,6 +18,7 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -125,6 +126,27 @@ class NotificationControllerTest {
 	}
 
 	@Test
+	void 목록의_생성_시각은_한국_표준시_오프셋을_포함한다() throws Exception {
+		startNotification(user, "공연");
+
+		mockMvc.perform(asUser(get(INBOX), user))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].createdAt").value("2026-12-20T10:00:00+09:00"));
+	}
+
+	@Test
+	void 안_읽은_개수는_90일_경계를_포함하고_더_오래된_알림은_제외한다() throws Exception {
+		moveClockTo(NOW.minusDays(90).minusSeconds(1));
+		startNotification(user, "기간 밖 공연");
+		moveClockTo(NOW.minusDays(90));
+		startNotification(user, "경계 공연");
+		moveClockTo(NOW);
+		startNotification(user, "최근 공연");
+
+		expectUnreadCount(user, 2);
+	}
+
+	@Test
 	void S3_토큰_없이_목록을_조회하면_401을_반환한다() throws Exception {
 		mockMvc.perform(get(INBOX))
 				.andExpect(status().isUnauthorized())
@@ -219,6 +241,23 @@ class NotificationControllerTest {
 				.andExpect(jsonPath("$[199].id").value(oldestVisible.getId()));
 	}
 
+	@Test
+	void 같은_사용자와_공연과_종류의_알림도_대상_날짜가_다르면_함께_저장된다() {
+		Performance performance = performance("일정이 바뀐 공연");
+		LocalDate firstDate = NOW.toLocalDate().plusDays(1);
+		LocalDate secondDate = firstDate.plusWeeks(1);
+		Notification first = notificationRepository.save(
+				new Notification(user, performance, NotificationType.START_REMINDER, firstDate, START_MESSAGE));
+		Notification second = notificationRepository.save(
+				new Notification(user, performance, NotificationType.START_REMINDER, secondDate, START_MESSAGE));
+		notificationRepository.flush();
+		entityManager.clear();
+
+		assertThat(notificationRepository.findAllById(List.of(first.getId(), second.getId())))
+				.extracting(Notification::getTargetDate)
+				.containsExactlyInAnyOrder(firstDate, secondDate);
+	}
+
 	private void moveClockTo(LocalDateTime dateTime) {
 		clock.advance(Duration.between(clock.instant(), dateTime.atZone(clock.getZone()).toInstant()));
 	}
@@ -228,12 +267,16 @@ class NotificationControllerTest {
 	}
 
 	private Notification notification(User owner, String name, NotificationType type, String message) {
-		Performance performance = performanceRepository.save(Performance.builder()
+		LocalDate targetDate = LocalDate.now(clock).plusDays(type == NotificationType.START_REMINDER ? 1 : 3);
+		return notificationRepository.save(new Notification(owner, performance(name), type, targetDate, message));
+	}
+
+	private Performance performance(String name) {
+		return performanceRepository.save(Performance.builder()
 				.kopisId("PF-NOTIFICATION-" + name)
 				.name(name)
 				.theatre(theatre)
 				.build());
-		return notificationRepository.save(new Notification(owner, performance, type, message));
 	}
 
 	private void expectUnreadCount(User owner, long count) throws Exception {
@@ -253,6 +296,6 @@ class NotificationControllerTest {
 				{"id":%d,"type":"%s","performanceId":%d,"performanceName":"%s","message":"%s","read":%b,"createdAt":"%s"}
 				""".formatted(notification.getId(), notification.getType(), notification.getPerformance().getId(),
 				notification.getPerformanceName(), notification.getMessage(), notification.isRead(),
-				createdAt.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+				createdAt.atZone(PerformanceStatus.ZONE).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
 	}
 }

@@ -17,6 +17,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.time.LocalDate;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -27,8 +28,8 @@ import org.hibernate.annotations.OnDeleteAction;
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "notifications",
-		uniqueConstraints = @UniqueConstraint(name = "uk_notifications_user_performance_type",
-				columnNames = {"user_id", "performance_id", "type"}),
+		uniqueConstraints = @UniqueConstraint(name = "uk_notifications_user_performance_type_target_date",
+				columnNames = {"user_id", "performance_id", "type", "target_date"}),
 		indexes = @Index(name = "idx_notifications_user_created_at_id", columnList = "user_id, created_at, id"))
 public class Notification extends BaseEntity {
 
@@ -51,6 +52,9 @@ public class Notification extends BaseEntity {
 	@Column(nullable = false)
 	private NotificationType type;
 
+	@Column(name = "target_date", nullable = false)
+	private LocalDate targetDate;
+
 	@Column(nullable = false)
 	private String performanceName;
 
@@ -60,10 +64,11 @@ public class Notification extends BaseEntity {
 	@Column(name = "is_read", nullable = false)
 	private boolean read;
 
-	public Notification(User user, Performance performance, NotificationType type, String message) {
+	public Notification(User user, Performance performance, NotificationType type, LocalDate targetDate, String message) {
 		this.user = user;
 		this.performance = performance;
 		this.type = type;
+		this.targetDate = targetDate;
 		this.performanceName = performance.getName();
 		this.message = message;
 	}

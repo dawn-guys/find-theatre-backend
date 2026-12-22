@@ -22,7 +22,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 	List<NotificationResponse> findRecentByUserId(@Param("userId") Long userId,
 			@Param("since") LocalDateTime since, Pageable pageable);
 
-	long countByUserIdAndReadFalse(Long userId);
+	long countByUserIdAndReadFalseAndCreatedAtGreaterThanEqual(Long userId, LocalDateTime since);
 
 	Optional<Notification> findByIdAndUserId(Long id, Long userId);
 

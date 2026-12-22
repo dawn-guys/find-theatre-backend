@@ -24,13 +24,13 @@ public class NotificationService {
 
 	@Transactional(readOnly = true)
 	public List<NotificationResponse> getNotifications(Long userId) {
-		LocalDateTime since = LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
-		return notificationRepository.findRecentByUserId(userId, since, PageRequest.of(0, MAX_NOTIFICATIONS));
+		return notificationRepository.findRecentByUserId(userId, recentCutoff(), PageRequest.of(0, MAX_NOTIFICATIONS));
 	}
 
 	@Transactional(readOnly = true)
 	public UnreadCountResponse getUnreadCount(Long userId) {
-		return new UnreadCountResponse(notificationRepository.countByUserIdAndReadFalse(userId));
+		return new UnreadCountResponse(
+				notificationRepository.countByUserIdAndReadFalseAndCreatedAtGreaterThanEqual(userId, recentCutoff()));
 	}
 
 	@Transactional
@@ -43,5 +43,9 @@ public class NotificationService {
 	@Transactional
 	public void markAllRead(Long userId) {
 		notificationRepository.markAllReadByUserId(userId, LocalDateTime.now(clock));
+	}
+
+	private LocalDateTime recentCutoff() {
+		return LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
 	}
 }
