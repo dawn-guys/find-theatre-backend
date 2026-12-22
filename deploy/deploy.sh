@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 코드 갱신 배포. 현재 브랜치를 원격과 맞추고 앱 이미지를 다시 빌드해 띄운다.
+# 코드 갱신 배포. 현재 브랜치를 원격과 맞추고, GitHub Actions가 만든 앱 이미지를 받아 띄운다.
 # 앱이 정해진 시간 안에 응답하지 않으면 직전 이미지로 되돌리고 저장소도 직전 커밋으로 되돌린다.
 # 사용: sudo deploy/deploy.sh   (가이드: docs/docker/server-deploy-guide.md)
 # 결과는 /var/log/findtheatre/deploy.log에 한 줄씩 남는다.
@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 
 IMAGE=findtheatre-app
 APP_CONTAINER=findtheatre-app
+REGISTRY_IMAGE=ghcr.io/dawn-guys/find-theatre-backend
 
 require_root
 take_lock
@@ -55,6 +56,15 @@ if [[ -n "$running_image" ]]; then
 	docker tag "$running_image" "$IMAGE:previous"
 fi
 
+# 서버에서 빌드하지 않고, GitHub Actions가 이 커밋으로 만든 이미지를 받는다(태그는 커밋 해시 전체).
+# 저장소를 바꾸기 전에 받아서, 여기서 멈추면 서버에 아무것도 바뀌지 않게 한다.
+remote_image="$REGISTRY_IMAGE:$target"
+if ! docker pull --quiet "$remote_image" >/dev/null; then
+	new_sha="$(repo_git rev-parse --short "$target")"
+	record FAIL_IMAGE "이미지를 받지 못함. 빌드(Actions)가 아직 끝나지 않았거나 실패. 저장소·앱 그대로"
+	die "이 커밋의 이미지를 받지 못했습니다. GitHub의 Actions 탭에서 빌드가 성공했는지 확인한 뒤 다시 실행하세요."
+fi
+
 # 서버에서 만든 추적되지 않는 파일이 새 커밋의 파일과 겹치면 git이 병합을 거부한다. 이때 저장소와 앱은 그대로다.
 if ! repo_git merge --ff-only --quiet "$target"; then
 	new_sha="$(repo_git rev-parse --short "$target")"
@@ -68,12 +78,14 @@ rollback_repo() {
 	repo_git reset --quiet --hard "$prev_sha"
 }
 
-# 빌드가 실패하면 실행 중인 컨테이너는 그대로다. 저장소만 되돌린다.
-if ! compose build app; then
+# 받아 둔 이미지를 앱 이미지 이름으로 붙인다. 실패하면 저장소만 되돌리고 실행 중인 앱은 그대로다.
+if ! docker tag "$remote_image" "$IMAGE:latest"; then
 	rollback_repo
-	record FAIL_BUILD "빌드 실패. 실행 중인 앱은 바뀌지 않았고 저장소를 $prev_sha로 되돌림"
+	record FAIL_IMAGE "이미지 태그 지정 실패. 실행 중인 앱은 바뀌지 않았고 저장소를 $prev_sha로 되돌림"
 	exit 1
 fi
+# 커밋 해시 태그는 더 필요 없다. 지우지 않으면 배포마다 이미지 이름이 쌓인다(이미지 자체는 latest 태그로 남는다).
+docker rmi "$remote_image" >/dev/null || true
 
 if compose up -d --no-build app && app_ready; then
 	record SUCCESS

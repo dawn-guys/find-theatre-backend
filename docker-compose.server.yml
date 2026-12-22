@@ -20,7 +20,6 @@ services:
     logging: *default-logging
 
   app:
-    build: .
     image: findtheatre-app:latest
     container_name: findtheatre-app
     restart: unless-stopped

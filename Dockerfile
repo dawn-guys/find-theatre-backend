@@ -1,4 +1,4 @@
-# 서버용 앱 이미지. 서버에서 저장소를 받아 빌드한다(docs/docker/04-dev-server-plan.md).
+# 서버용 앱 이미지. GitHub Actions가 빌드해 GHCR에 올린다(.github/workflows/build-image.yml).
 # 프로필·접속 정보·비밀값은 이미지에 넣지 않고 실행할 때 환경변수로 받는다(docs/docker/configuration.md).
 
 FROM eclipse-temurin:21-jdk AS build
