@@ -17,6 +17,7 @@ import com.dawnguys.findtheatre.user.UserRepository;
 import com.dawnguys.findtheatre.wishlist.Wishlist;
 import com.dawnguys.findtheatre.wishlist.WishlistRepository;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,14 +50,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 class NotificationDispatcherTest {
 
 	private static final LocalDate TODAY = LocalDate.of(2026, 12, 20);
+	private static final Instant GENERATION_TIME = TODAY.atTime(10, 0).atZone(PerformanceStatus.ZONE).toInstant();
 
 	@TestConfiguration
 	static class PushTestConfig {
 
 		@Bean
 		MutableClock clock() {
-			return new MutableClock(TODAY.atTime(10, 0).atZone(PerformanceStatus.ZONE).toInstant(),
-					PerformanceStatus.ZONE);
+			return new MutableClock(GENERATION_TIME, PerformanceStatus.ZONE);
 		}
 
 		@Bean
@@ -68,6 +69,9 @@ class NotificationDispatcherTest {
 
 	@Autowired
 	private ReminderGenerator reminderGenerator;
+
+	@Autowired
+	private MutableClock clock;
 
 	@Autowired
 	private NotificationDispatcher notificationDispatcher;
@@ -109,6 +113,7 @@ class NotificationDispatcherTest {
 
 	@BeforeEach
 	void setUp() {
+		moveClockTo(GENERATION_TIME.minus(Duration.ofMinutes(1)));
 		sender.requests.clear();
 		sender.errors = Map.of();
 		sender.failingTokens = Set.of();
@@ -135,7 +140,7 @@ class NotificationDispatcherTest {
 	void S17_알림을_사용자의_모든_토큰에_공연_정보와_함께_한_번_보낸다() {
 		register(user, "tok-1", "tok-2");
 
-		List<Long> ids = reminderGenerator.generate();
+		List<Long> ids = generateAtTen();
 
 		assertThat(ids).hasSize(1);
 		assertThat(sender.requests).singleElement().satisfies(request -> {
@@ -158,7 +163,7 @@ class NotificationDispatcherTest {
 		wishlists.add(wishlistRepository.save(new Wishlist(user, ending)));
 		register(user, "tok-1");
 
-		reminderGenerator.generate();
+		generateAtTen();
 
 		assertThat(sender.requests).extracting(PushSender.Request::title, PushSender.Request::ttl)
 				.containsExactlyInAnyOrder(tuple("X", Duration.ofSeconds(50_400)), tuple("Z", Duration.ofSeconds(309_600)));
@@ -187,7 +192,7 @@ class NotificationDispatcherTest {
 		register(user, "tok-1", "tok-dead", "tok-bad");
 		sender.errors = Map.of("tok-dead", "UNREGISTERED", "tok-bad", "INVALID_ARGUMENT");
 
-		reminderGenerator.generate();
+		generateAtTen();
 
 		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
 				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-1", "tok-bad");
@@ -205,7 +210,7 @@ class NotificationDispatcherTest {
 		String fcmDetail = "FCM 멀티캐스트 요청 실패 (MessagingErrorCode: UNAVAILABLE, ErrorCode: UNAVAILABLE, HTTP 상태: 503)";
 		sender.failure = fcmFailure ? new PushSendException(fcmDetail) : new IllegalStateException("발송 실패");
 
-		List<Long> ids = reminderGenerator.generate();
+		List<Long> ids = generateAtTen();
 
 		assertThat(ids).hasSize(2);
 		assertThat(sender.requests).extracting(PushSender.Request::tokens)
@@ -261,7 +266,7 @@ class NotificationDispatcherTest {
 
 	@Test
 	void S20_토큰이_없으면_알림함에만_생성된다() {
-		List<Long> ids = reminderGenerator.generate();
+		List<Long> ids = generateAtTen();
 
 		assertThat(ids).containsExactly(getReminder(user).id());
 		assertThat(sender.requests).isEmpty();
@@ -327,6 +332,15 @@ class NotificationDispatcherTest {
 
 	private List<Long> sentNotificationIds() {
 		return sender.requests.stream().map(request -> Long.valueOf(request.data().get("notificationId"))).toList();
+	}
+
+	private List<Long> generateAtTen() {
+		moveClockTo(GENERATION_TIME);
+		return reminderGenerator.generate();
+	}
+
+	private void moveClockTo(Instant time) {
+		clock.advance(Duration.between(clock.instant(), time));
 	}
 
 	private void register(User owner, String... tokens) {
