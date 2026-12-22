@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -15,6 +16,18 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> 
 
 	@EntityGraph(attributePaths = "user")
 	List<DeviceToken> findByUserIdIn(Collection<Long> userIds);
+
+	@EntityGraph(attributePaths = "user")
+	List<DeviceToken> findByIdGreaterThanOrderByIdAsc(Long lastId, Pageable pageable);
+
+	@Transactional
+	@Modifying
+	@Query("""
+			delete from DeviceToken d
+			where d.id = :id and d.user.id = :userId and d.lastRegisteredAt = :lastRegisteredAt
+			""")
+	int deleteIfRegistrationMatches(@Param("id") Long id, @Param("userId") Long userId,
+			@Param("lastRegisteredAt") LocalDateTime lastRegisteredAt);
 
 	@Transactional
 	@Modifying(flushAutomatically = true, clearAutomatically = true)

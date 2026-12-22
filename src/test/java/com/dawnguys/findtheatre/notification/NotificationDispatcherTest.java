@@ -2,9 +2,14 @@ package com.dawnguys.findtheatre.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import com.dawnguys.findtheatre.auth.AuthService;
 import com.dawnguys.findtheatre.notification.dto.NotificationResponse;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
@@ -19,7 +24,9 @@ import com.dawnguys.findtheatre.wishlist.WishlistRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +45,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(properties = {
@@ -75,6 +83,9 @@ class NotificationDispatcherTest {
 
 	@Autowired
 	private NotificationDispatcher notificationDispatcher;
+
+	@MockitoBean
+	private AuthService authService;
 
 	@MockitoSpyBean
 	private NotificationRepository notificationRepository;
@@ -134,6 +145,90 @@ class NotificationDispatcherTest {
 		performanceRepository.delete(performance);
 		performanceRepository.deleteAll(extraPerformances);
 		theatreRepository.delete(theatre);
+	}
+
+	@Test
+	void S16_1_끊긴_기기는_삭제하고_다시_로그인한_기기로만_보낸다() {
+		Instant oldRegistration = GENERATION_TIME.minus(Duration.ofHours(2));
+		moveClockTo(oldRegistration);
+		register(user, "tok-old");
+		Instant newRegistration = GENERATION_TIME.minus(Duration.ofMinutes(1));
+		moveClockTo(newRegistration);
+		register(user, "tok-new");
+		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), Date.from(oldRegistration))).thenReturn(true);
+
+		generateAtTen();
+
+		assertThat(sender.requests).singleElement().satisfies(request ->
+				assertThat(request.tokens()).containsExactly("tok-new"));
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactly("tok-new");
+		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), Date.from(oldRegistration));
+		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), Date.from(newRegistration));
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void S16_1_판정_중_소유자나_등록_시각이_바뀐_토큰은_삭제하지_않는다(boolean ownerChanged) {
+		Instant originalTime = GENERATION_TIME.minus(Duration.ofHours(2));
+		moveClockTo(originalTime);
+		register(user, "tok-old");
+		Long tokenId = deviceTokenRepository.findByUserIdIn(List.of(user.getId())).getFirst().getId();
+		User newOwner = ownerChanged ? otherUser : user;
+		Instant newTime = ownerChanged ? originalTime : GENERATION_TIME;
+		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), Date.from(originalTime))).thenAnswer(invocation -> {
+			moveClockTo(newTime);
+			register(newOwner, "tok-old");
+			moveClockTo(GENERATION_TIME);
+			return true;
+		});
+
+		generateAtTen();
+
+		assertThat(sender.requests).isEmpty();
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId(), otherUser.getId())))
+				.singleElement().satisfies(token -> {
+					assertThat(token.getId()).isEqualTo(tokenId);
+					assertThat(token.getUser().getId()).isEqualTo(newOwner.getId());
+					assertThat(token.getLastRegisteredAt()).isEqualTo(LocalDateTime.ofInstant(newTime, PerformanceStatus.ZONE));
+				});
+	}
+
+	@Test
+	void S16_1_끊긴_토큰_삭제가_실패해도_유효한_토큰에는_보낸다(CapturedOutput output) {
+		Instant oldRegistration = GENERATION_TIME.minus(Duration.ofHours(2));
+		moveClockTo(oldRegistration);
+		register(user, "tok-old");
+		DeviceToken oldToken = deviceTokenRepository.findByUserIdIn(List.of(user.getId())).getFirst();
+		moveClockTo(GENERATION_TIME.minus(Duration.ofMinutes(1)));
+		register(user, "tok-new");
+		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), Date.from(oldRegistration))).thenReturn(true);
+		String rawError = "삭제 예외에 포함된 토큰 tok-old";
+		doThrow(new IllegalStateException(rawError)).when(deviceTokenRepository)
+				.deleteIfRegistrationMatches(oldToken.getId(), user.getId(), oldToken.getLastRegisteredAt());
+
+		generateAtTen();
+
+		assertThat(sender.requests).singleElement().satisfies(request ->
+				assertThat(request.tokens()).containsExactly("tok-new"));
+		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*로그인이 끊긴 기기 토큰 삭제 실패")
+				.doesNotContain(rawError);
+	}
+
+	@Test
+	void S16_3_로그인_조회가_실패한_묶음은_발송하거나_토큰을_삭제하지_않는다(CapturedOutput output) {
+		register(user, "tok-old", "tok-new");
+		when(authService.isTokenIssuedBeforeLastLogin(eq(user.getId()), any(Date.class)))
+				.thenReturn(true).thenThrow(new IllegalStateException("로그인 상태 조회 실패"));
+
+		List<Long> ids = generateAtTen();
+
+		assertThat(ids).containsExactly(getReminder(user).id());
+		assertThat(sender.requests).isEmpty();
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactlyInAnyOrder("tok-old", "tok-new");
+		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*웹 푸시 대상 조회 실패")
+				.contains("로그인 상태 조회 실패");
 	}
 
 	@Test

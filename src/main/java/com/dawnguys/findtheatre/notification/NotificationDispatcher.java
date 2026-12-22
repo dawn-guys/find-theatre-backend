@@ -31,19 +31,22 @@ public class NotificationDispatcher {
 
 	private final NotificationRepository notificationRepository;
 	private final DeviceTokenRepository deviceTokenRepository;
+	private final DeviceTokenSessionService deviceTokenSessionService;
 	private final PushSender pushSender;
 	private final Clock clock;
 	private final String frontBaseUrl;
 	private final int batchSize;
 
 	public NotificationDispatcher(NotificationRepository notificationRepository, DeviceTokenRepository deviceTokenRepository,
-			PushSender pushSender, Clock clock, @Value("${app.front-base-url}") String frontBaseUrl,
+			DeviceTokenSessionService deviceTokenSessionService, PushSender pushSender, Clock clock,
+			@Value("${app.front-base-url}") String frontBaseUrl,
 			@Value("${app.notification.dispatch-batch-size:1000}") int batchSize) {
 		if (batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
 			throw new IllegalArgumentException("푸시 발송 묶음 크기는 1 이상 1000 이하여야 합니다.");
 		}
 		this.notificationRepository = notificationRepository;
 		this.deviceTokenRepository = deviceTokenRepository;
+		this.deviceTokenSessionService = deviceTokenSessionService;
 		this.pushSender = pushSender;
 		this.clock = clock;
 		this.frontBaseUrl = frontBaseUrl.replaceFirst("/+$", "");
@@ -79,14 +82,15 @@ public class NotificationDispatcher {
 		}
 
 		List<Long> userIds = notifications.stream().map(PushNotification::getUserId).distinct().toList();
-		Map<Long, List<String>> tokensByUser = deviceTokenRepository.findByUserIdIn(userIds).stream()
+		List<DeviceToken> tokens = deviceTokenRepository.findByUserIdIn(userIds);
+		Map<Long, List<String>> tokensByUser = deviceTokenSessionService.keepConnected(tokens).stream()
 				.collect(groupingBy(token -> token.getUser().getId(), mapping(DeviceToken::getToken, toList())));
 
 		Set<String> unregisteredTokens = new HashSet<>();
 		int remaining = notifications.size();
 		for (PushNotification notification : notifications) {
-			List<String> tokens = tokensByUser.getOrDefault(notification.getUserId(), List.of());
-			consecutiveFailures = switch (send(notification, tokens, unregisteredTokens)) {
+			List<String> recipientTokens = tokensByUser.getOrDefault(notification.getUserId(), List.of());
+			consecutiveFailures = switch (send(notification, recipientTokens, unregisteredTokens)) {
 				case SUCCESS -> 0;
 				case FAILED -> consecutiveFailures + 1;
 				case SKIPPED -> consecutiveFailures;
@@ -106,7 +110,8 @@ public class NotificationDispatcher {
 			try {
 				deviceTokenRepository.deleteByTokens(batch);
 			} catch (RuntimeException exception) {
-				log.error("웹 푸시 만료 토큰 삭제 실패 (토큰 {}개)", batch.size(), exception);
+				log.error("웹 푸시 만료 토큰 삭제 실패 (토큰 {}개, 예외: {})",
+						batch.size(), exception.getClass().getSimpleName());
 			}
 		}
 	}

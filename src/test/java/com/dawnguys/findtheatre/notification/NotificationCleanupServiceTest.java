@@ -1,8 +1,13 @@
 package com.dawnguys.findtheatre.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import com.dawnguys.findtheatre.auth.AuthService;
 import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
@@ -13,20 +18,31 @@ import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@SpringBootTest(properties = "spring.main.allow-bean-definition-overriding=true")
+@SpringBootTest(properties = {
+		"spring.main.allow-bean-definition-overriding=true",
+		"app.notification.token-cleanup-page-size=1"
+})
 @ActiveProfiles({"local", "test"})
+@ExtendWith(OutputCaptureExtension.class)
 class NotificationCleanupServiceTest {
 
 	private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 20, 3, 30);
@@ -45,6 +61,9 @@ class NotificationCleanupServiceTest {
 
 	@Autowired
 	private NotificationCleanupService notificationCleanupService;
+
+	@MockitoBean
+	private AuthService authService;
 
 	@MockitoSpyBean
 	private NotificationRepository notificationRepository;
@@ -81,6 +100,50 @@ class NotificationCleanupServiceTest {
 		userRepository.delete(user);
 		performanceRepository.deleteAll(performances);
 		theatreRepository.delete(theatre);
+	}
+
+	@Test
+	void S16_2_정리에서_토큰을_한_건씩_읽고_로그인이_끊긴_토큰만_삭제한다() {
+		LocalDateTime oldRegistration = NOW.minusHours(2);
+		moveClockTo(oldRegistration);
+		deviceTokenService.register(user.getId(), "tok-old");
+		LocalDateTime newRegistration = NOW.minusHours(1);
+		moveClockTo(newRegistration);
+		deviceTokenService.register(user.getId(), "tok-new");
+		moveClockTo(NOW);
+		when(authService.isTokenIssuedBeforeLastLogin(user.getId(), kstDate(oldRegistration))).thenAnswer(invocation -> {
+			assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+			return true;
+		});
+
+		notificationCleanupService.deleteExpiredNotifications();
+
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactly("tok-new");
+		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), kstDate(oldRegistration));
+		verify(authService).isTokenIssuedBeforeLastLogin(user.getId(), kstDate(newRegistration));
+	}
+
+	@Test
+	void S16_3_로그인_조회가_실패해도_보관_기간이_지난_알림과_토큰은_정리한다(CapturedOutput output) {
+		moveClockTo(NOW.minusDays(91));
+		Notification expired = saveNotification("91일 전");
+		moveClockTo(NOW.minusDays(61));
+		deviceTokenService.register(user.getId(), "tok-expired");
+		moveClockTo(NOW);
+		Notification recent = saveNotification("오늘");
+		deviceTokenService.register(user.getId(), "tok-new");
+		when(authService.isTokenIssuedBeforeLastLogin(eq(user.getId()), any(Date.class)))
+				.thenThrow(new IllegalStateException("로그인 상태 조회 실패"));
+
+		assertThat(notificationCleanupService.deleteExpiredNotifications()).isEqualTo(1);
+
+		assertThat(notificationRepository.findById(expired.getId())).isEmpty();
+		assertThat(notificationRepository.findById(recent.getId())).isPresent();
+		assertThat(deviceTokenRepository.findByUserIdIn(List.of(user.getId())))
+				.extracting(DeviceToken::getToken).containsExactly("tok-new");
+		assertThat(output.getAll()).containsPattern("(?m)^.*\\bERROR\\b.*로그인이 끊긴 기기 토큰 정리 실패")
+				.contains("로그인 상태 조회 실패");
 	}
 
 	@Test
@@ -145,6 +208,10 @@ class NotificationCleanupServiceTest {
 
 	private void moveClockTo(LocalDateTime time) {
 		clock.advance(Duration.between(clock.instant(), time.atZone(PerformanceStatus.ZONE).toInstant()));
+	}
+
+	private Date kstDate(LocalDateTime time) {
+		return Date.from(time.toInstant(ZoneOffset.ofHours(9)));
 	}
 
 	private Notification saveNotification(String name) {
