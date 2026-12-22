@@ -384,14 +384,22 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 
 1. 알림 기능이 포함된 버전을 처음 배포하기 전에 8절 절차에 따라 `/etc/findtheatre/app.env`를 백업하고 `APP_FRONT_BASE_URL=<프론트 주소>`를 반드시 넣는다. 주소 끝의 슬래시는 뺀다. 푸시를 사용하지 않는 서버에도 이 값이 필요하며 빠지면 앱이 시작되지 않는다.
 
-2. 푸시를 사용할 서버에는 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
+2. 푸시를 사용할 서버는 Google Cloud 프로젝트에 Firebase Cloud Messaging API(`fcm.googleapis.com`)가 켜져 있고, 서비스 계정에 Firebase Cloud Messaging API 관리자 역할(`roles/firebasecloudmessaging.admin`)이 있는지 확인한다. 발송에 필요한 권한은 `cloudmessaging.messages.create`다. 이 권한이 없으면 앱이 시작되어 `FCM 활성` 로그가 나와도 실제 발송은 `403 PERMISSION_DENIED`로 실패한다. [FCM 서버 설정](https://firebase.google.com/docs/cloud-messaging/send/v1-api), [FCM IAM 역할](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging)
+
+   ```bash
+   gcloud projects add-iam-policy-binding '<프로젝트 ID>' \
+     --member='serviceAccount:<서비스 계정 이메일>' \
+     --role='roles/firebasecloudmessaging.admin'
+   ```
+
+3. 푸시를 사용할 서버에는 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
 
    ```bash
    sudo install -d -o root -g 10001 -m 750 /etc/findtheatre/firebase
    sudo install -o root -g 10001 -m 640 /안전한/경로/service-account.json /etc/findtheatre/firebase/service-account.json
    ```
 
-3. 키를 설치한 서버는 `/etc/findtheatre/app.env`에 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 푸시를 사용하지 않는 서버는 키 디렉터리와 이 값을 비워 둔다. 설정을 마치면 앱을 다시 만들고 시작 로그를 확인한다.
+4. 키를 설치한 서버는 `/etc/findtheatre/app.env`에 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 푸시를 사용하지 않는 서버는 키 디렉터리와 이 값을 비워 둔다. 설정을 마치면 앱을 다시 만들고 시작 로그를 확인한다.
 
    ```bash
    sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
