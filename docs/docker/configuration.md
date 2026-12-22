@@ -54,7 +54,7 @@ OAuth 클라이언트 값이 비어 있으면 Spring Security가 시작 단계�
 | `NAVER_MAP_CLIENT_SECRET` | 예 | 기능 사용 시 | 빈 값 | |
 | `HOLIDAY_API_KEY` | 예 | 기능 사용 시 | 빈 값 | 공휴일 조회(공공데이터포털 한국천문연구원 특일 정보). 일반 인증키는 Encoding·Decoding 어느 쪽을 넣어도 된다. 없으면 `GET /api/holidays`가 503을 돌려준다 |
 | `FIREBASE_CREDENTIALS_PATH` | 아니오(경로) | 기능 사용 시 | 빈 값 | Firebase 서비스 계정 JSON 경로. 서버 예시는 `/run/secrets/firebase/<파일명>.json`이다. 비워 두면 로그 발송기를 쓴다 |
-| `APP_FRONT_BASE_URL` | 아니오 | 서버 필수 | local: `http://localhost:3000` | 웹 푸시를 눌렀을 때 열 주소의 앞부분. 공연 상세 경로 `/detail/{performanceId}`를 붙인다 |
+| `APP_FRONT_BASE_URL` | 아니오 | 서버 필수 | local: `http://localhost:3000` | 웹 푸시 클릭 주소의 앞부분을 끝 슬래시 없이 지정한다. 공연 상세 경로 `/detail/{performanceId}`를 붙인다. 키 설정과 관계없이 서버에서 빠지면 앱이 시작되지 않는다 |
 
 Firebase 서비스 계정 JSON은 Git에 커밋하지 않는다. 서버 호스트의 `/etc/findtheatre/firebase` 디렉터리는 소유자·그룹 `root:10001`, 권한 `750`으로 만들고, 키 파일은 `root:10001`, 권한 `640`으로 둔다.
 Compose는 디렉터리를 앱의 `/run/secrets/firebase`에 읽기 전용으로 마운트한다. Dockerfile의 앱 사용자 UID는 `10001`이며, Compose가 보조 그룹 `10001`을 부여해 키를 읽을 수 있게 한다. 경로를 지정한 파일을 읽을 수 없으면 앱이 시작되지 않는다.

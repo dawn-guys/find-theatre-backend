@@ -380,23 +380,25 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 - `APP_DOMAIN`을 바꿨다면 `app` 대신 `caddy`도 다시 만들어야 하고 인증서를 새로 받는다.
 - 확인이 끝나면 백업 파일을 지운다(비밀값이 들어 있다).
 
-### 8-1. Firebase 키 설치
+### 8-1. 웹 푸시 설정(Firebase 키와 프론트 주소)
 
-1. 서버에 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
+1. 알림 기능이 포함된 버전을 처음 배포하기 전에 8절 절차에 따라 `/etc/findtheatre/app.env`를 백업하고 `APP_FRONT_BASE_URL=<프론트 주소>`를 반드시 넣는다. 주소 끝의 슬래시는 뺀다. 푸시를 사용하지 않는 서버에도 이 값이 필요하며 빠지면 앱이 시작되지 않는다.
+
+2. 푸시를 사용할 서버에는 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
 
    ```bash
    sudo install -d -o root -g 10001 -m 750 /etc/findtheatre/firebase
    sudo install -o root -g 10001 -m 640 /안전한/경로/service-account.json /etc/findtheatre/firebase/service-account.json
    ```
 
-2. 8절 절차에 따라 `/etc/findtheatre/app.env`를 백업한 뒤 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 앱을 다시 만들고 시작 로그를 확인한다.
+3. 키를 설치한 서버는 `/etc/findtheatre/app.env`에 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 푸시를 사용하지 않는 서버는 키 디렉터리와 이 값을 비워 둔다. 설정을 마치면 앱을 다시 만들고 시작 로그를 확인한다.
 
    ```bash
    sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
-   sudo deploy/compose.sh logs --no-log-prefix --tail 100 app | grep -F 'FCM 활성 (프로젝트 ID:'
+   sudo deploy/compose.sh logs --no-log-prefix --tail 100 app | grep -E 'FCM 활성 \(프로젝트 ID:|FCM 비활성\(로그 발송기\)'
    ```
 
-   로그에 Firebase 프로젝트 ID가 표시된다. 푸시를 사용하지 않는 서버는 키 디렉터리와 `FIREBASE_CREDENTIALS_PATH`를 비워 두면 로그 발송기로 시작한다.
+   키를 설정한 서버는 Firebase 프로젝트 ID를, 로그 발송기를 쓰는 서버는 `FCM 비활성(로그 발송기)`를 확인한다.
 
 ## 9. 새 서버 준비
 
