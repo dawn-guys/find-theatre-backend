@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -37,13 +39,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class HolidayServiceTest {
 
 	private static final String SAVED_JSON = "[{\"date\":\"2026-10-03\",\"name\":\"개천절\"}]";
@@ -151,6 +156,49 @@ class HolidayServiceTest {
 	}
 
 	@Test
+	void 받은_값을_Redis에_저장하지_못하면_로그를_남기고_1분_동안_API를_다시_부르지_않는다(CapturedOutput output) {
+		// given: Redis가 읽기만 된다. 실패 기록도 Redis에 남길 수 없다.
+		useExecutor(Runnable::run);
+		redis.put("holidays:2026", SAVED_JSON);
+		doThrow(new RedisSystemException("READONLY", null))
+				.when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+		when(holidayApiClient.fetchHolidays(2026)).thenReturn(List.of(item("20261009", "한글날", "Y")));
+
+		// when & then
+		assertThat(holidayService.getHolidays(2026)).containsExactly(SAVED);
+		assertThat(holidayService.getHolidays(2026)).containsExactly(SAVED);
+		verify(holidayApiClient, times(1)).fetchHolidays(2026);
+		assertThat(output).contains("공휴일 갱신 실패: year=2026");
+
+		// when & then: 1분이 지나면 다시 받는다.
+		passRetryWait(2026);
+		assertThat(holidayService.getHolidays(2026)).containsExactly(SAVED);
+		verify(holidayApiClient, times(2)).fetchHolidays(2026);
+	}
+
+	@Test
+	void 스레드를_만들지_못해도_그_연도를_나중에_다시_받는다() {
+		// given
+		useExecutor(task -> {
+			throw new Error("unable to create native thread"); // OutOfMemoryError는 JUnit이 실행을 멈춘다.
+		});
+		redis.put("holidays:2026", SAVED_JSON);
+
+		// when & then
+		assertThat(holidayService.getHolidays(2026)).containsExactly(SAVED);
+		assertThat((Map<?, ?>) ReflectionTestUtils.getField(holidayService, "inFlight")).isEmpty();
+	}
+
+	@Test
+	void 앱이_종료되는_중인데_저장된_값이_없으면_503이다() {
+		// given
+		executor.shutdownNow();
+
+		// when & then
+		assertFetchFailed();
+	}
+
+	@Test
 	void 저장된_값이_없는데_API가_장애면_503이고_공휴일은_저장하지_않고_실패를_1분_기록한다() {
 		// given
 		when(holidayApiClient.fetchHolidays(2026)).thenThrow(new HolidayApiException("인증키 오류"));
@@ -236,6 +284,18 @@ class HolidayServiceTest {
 					.isEqualTo(ErrorCode.INVALID_YEAR);
 		}
 		verify(holidayApiClient, never()).fetchHolidays(anyInt());
+	}
+
+	private void useExecutor(Executor replacement) {
+		holidayService = new HolidayService(holidayApiClient, redisTemplate, objectMapper, replacement);
+	}
+
+	/** 메모리에 남긴 실패 시각을 재시도 대기 시간보다 앞으로 옮긴다. */
+	@SuppressWarnings("unchecked")
+	private void passRetryWait(int year) {
+		Map<Integer, Long> failures =
+				(Map<Integer, Long>) ReflectionTestUtils.getField(holidayService, "unrecordedFailures");
+		failures.computeIfPresent(year, (key, failedAt) -> failedAt - Duration.ofMinutes(1).toNanos());
 	}
 
 	private void assertFetchFailed() {

@@ -15,7 +15,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +33,7 @@ import tools.jackson.databind.ObjectMapper;
  * 계속되므로 늦게라도 성공하면 다음 요청부터 쓴다.
  *
  * <p>공개 API라 호출 한도가 있어서 두 가지를 막는다. 같은 연도는 한 번에 하나만 받아 온다(인스턴스 단위). 실패하면
- * 잠깐 기록해 두고 그동안은 API를 부르지 않는다.
+ * 잠깐 기록해 두고 그동안은 API를 부르지 않는다. 이 기록은 Redis에 두지만, Redis에 쓰지 못하는 실패는 메모리에 남긴다.
  */
 @Slf4j
 @Service
@@ -61,6 +60,8 @@ public class HolidayService {
 	private final ObjectMapper objectMapper;
 	private final Executor applicationTaskExecutor;
 	private final ConcurrentMap<Integer, CompletableFuture<List<HolidayResponse>>> inFlight = new ConcurrentHashMap<>();
+	/** Redis에 남기지 못한 실패의 시각(System.nanoTime). FAILURE_TTL이 지날 때까지 그 연도를 다시 받지 않는다. */
+	private final ConcurrentMap<Integer, Long> unrecordedFailures = new ConcurrentHashMap<>();
 
 	/**
 	 * 날짜순으로 정렬한 그 해의 공휴일. 연도 범위를 막아 두는 이유는 아무 연도나 받으면 캐시에 없는 키마다
@@ -95,15 +96,33 @@ public class HolidayService {
 			applicationTaskExecutor.execute(() -> {
 				try {
 					mine.complete(load(year));
-				} catch (Throwable e) { // 완료되지 않은 채 inFlight에 남으면 그 연도는 다시 받지 못한다.
-					mine.completeExceptionally(e);
+				} catch (Throwable e) {
+					fail(year, mine, e);
 				}
 			});
-		} catch (RejectedExecutionException e) {
-			// 앱이 종료되는 중이다. 저장된 값이 있는 요청까지 실패시키지 않는다.
-			mine.completeExceptionally(e);
+		} catch (Throwable e) {
+			// 앱이 종료되는 중이거나 스레드를 만들지 못했다. 저장된 값이 있는 요청까지 실패시키지 않는다.
+			fail(year, mine, e);
 		}
 		return mine;
+	}
+
+	/** 저장된 값이 있는 요청은 작업 결과를 보지 않으므로, 실패를 여기서 남기지 않으면 아무도 모른다. */
+	private void fail(int year, CompletableFuture<List<HolidayResponse>> running, Throwable error) {
+		try {
+			// BusinessException은 fetch()가 이미 로그와 Redis에 남긴 실패다.
+			if (!(error instanceof BusinessException)) {
+				unrecordedFailures.put(year, System.nanoTime());
+				log.warn("공휴일 갱신 실패: year={}", year, error);
+			}
+		} finally { // 완료되지 않은 채 inFlight에 남으면 그 연도는 다시 받지 못한다.
+			running.completeExceptionally(error);
+		}
+	}
+
+	private boolean failedWithoutRecord(int year) {
+		Long failedAt = unrecordedFailures.get(year);
+		return failedAt != null && System.nanoTime() - failedAt < FAILURE_TTL.toNanos();
 	}
 
 	private List<HolidayResponse> load(int year) {
@@ -112,7 +131,7 @@ public class HolidayService {
 		if (saved.holidays() != null && !saved.needsRefresh()) {
 			return saved.holidays();
 		}
-		if (saved.failedRecently()) {
+		if (saved.failedRecently() || failedWithoutRecord(year)) {
 			throw new BusinessException(ErrorCode.HOLIDAY_FETCH_FAILED);
 		}
 
@@ -138,10 +157,8 @@ public class HolidayService {
 		} catch (TimeoutException e) {
 			throw new BusinessException(ErrorCode.HOLIDAY_FETCH_FAILED);
 		} catch (ExecutionException e) {
-			if (e.getCause() instanceof RuntimeException cause) {
-				throw cause;
-			}
-			throw new IllegalStateException(e.getCause());
+			// 원인은 fetch()나 fail()이 로그로 남겼다.
+			throw new BusinessException(ErrorCode.HOLIDAY_FETCH_FAILED);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new BusinessException(ErrorCode.HOLIDAY_FETCH_FAILED);
