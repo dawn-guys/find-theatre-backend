@@ -48,3 +48,7 @@ application-local.yml
 
 ### OS ###
 .DS_Store
+
+### 개인 작업 기록 ###
+# 측정 스크립트·원본 결과·트러블슈팅 메모. 팀에 공유할 내용은 docs/에 정리한다.
+.local/
