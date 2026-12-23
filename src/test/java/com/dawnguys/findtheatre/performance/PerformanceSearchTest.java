@@ -26,7 +26,10 @@ import org.springframework.test.context.ActiveProfiles;
  * 공연 검색이 id를 먼저 찾고 그 공연만 읽는지, 그러면서 결과와 순서가 그대로인지 검증한다.
  * 만든 데이터는 테스트가 직접 지운다.
  */
-@SpringBootTest(properties = "logging.level.org.hibernate.SQL=debug")
+@SpringBootTest(properties = {
+        "logging.level.org.hibernate.SQL=debug",
+        "spring.jpa.properties.hibernate.format_sql=false"
+})
 @ActiveProfiles({ "local", "test" })
 @ExtendWith(OutputCaptureExtension.class)
 class PerformanceSearchTest {
