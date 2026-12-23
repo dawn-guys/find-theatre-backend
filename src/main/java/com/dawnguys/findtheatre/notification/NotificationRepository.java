@@ -1,7 +1,9 @@
 package com.dawnguys.findtheatre.notification;
 
 import com.dawnguys.findtheatre.notification.dto.NotificationResponse;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -36,4 +38,30 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("delete from Notification n where n.createdAt < :cutoff")
 	int deleteCreatedBefore(@Param("cutoff") LocalDateTime cutoff);
+
+	@Query("""
+			select n.id as id, n.user.id as userId, n.performance.id as performanceId,
+				n.performanceName as performanceName, n.message as message, n.type as notificationType,
+				n.targetDate as targetDate
+			from Notification n
+			where n.id in :ids
+			order by n.user.id, n.id
+			""")
+	List<PushNotification> findForDispatch(@Param("ids") Collection<Long> ids);
+
+	interface PushNotification {
+		Long getId();
+
+		Long getUserId();
+
+		Long getPerformanceId();
+
+		String getPerformanceName();
+
+		String getMessage();
+
+		NotificationType getNotificationType();
+
+		LocalDate getTargetDate();
+	}
 }

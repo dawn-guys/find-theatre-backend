@@ -250,6 +250,7 @@ sudo deploy/restore-test.sh /var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS
 
 - 백업을 만든 시각 이후의 가입·찜·동기화 데이터가 서비스 DB에서 사라진다. 전환 직전까지의 데이터는 이름을 바꿔 남긴 이전 DB(`<DB명>_before_<시각>`)에 있다.
 - **모든 사용자의 로그인이 풀린다.** DB를 과거로 돌리면 사용자 ID가 다시 쓰일 수 있다. 그래서 옛 토큰이 다른 계정에 연결되지 않도록 JWT 비밀키를 새로 만들고 Valkey를 비운다.
+- 복원이나 전환 이후 `--abort`로 앱을 다시 시작하기 전에 웹 푸시 기기 토큰도 비운다. 사용자가 다시 로그인하면 토큰이 다시 등록된다.
 - 전환하는 동안 외부 요청을 막는다. 격리 환경 시험에서는 26초였다(데이터가 적은 DB, 실제 서버에서는 처음 실행할 때 기록한다). 앱이 검증에 실패하면 판정을 기다리느라 약 3분 걸리고, 그 뒤에도 외부는 막힌 채로 남는다.
 
 **하기 전에**
@@ -278,7 +279,7 @@ sudo deploy/restore-db.sh /var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS.d
 | 2 | 새 DB에 복원하고 검사: 필요한 테이블, PostGIS 거리 계산, ID 시퀀스가 최대 ID 뒤에 있는지, 지금 DB와 스키마(컬럼·인덱스·제약·확장)가 같은지. 이 동안 서비스는 지금 DB로 계속된다 | 새 DB를 지움. 서비스 그대로 |
 | 3 | 지금 DB를 한 번 더 백업 | 새 DB를 지움. 서비스 그대로 |
 | 4 | Caddy·앱 중지 → JWT 비밀키 교체 → Valkey 비움 → 두 DB의 연결을 막고 끊은 뒤 이름 맞바꿈(이전 DB는 연결 차단 상태로 남김) | 외부 차단 유지. 아래 "복원이 중간에 멈췄을 때" |
-| 5 | 앱을 띄워 내부에서만 확인(앱 응답, DB·Valkey 연결, 공연 목록, 지도 조회) → 통과하면 Caddy를 띄우고 도메인 응답 200 확인 | 앱을 다시 멈추고 외부 차단 유지. 앱 오류 줄을 보여 준다 |
+| 5 | 기기 토큰 비움 → 앱을 띄워 내부에서만 확인(앱 응답, DB·Valkey 연결, 공연 목록, 지도 조회) → 통과하면 Caddy를 띄우고 도메인 응답 200 확인 | 앱 중지 및 외부 차단 유지. 앱 확인이 실패하면 앱 오류 줄을 보여 준다 |
 
 - 스키마 비교에서 멈추면(`- 지금 DB, + 백업` 차이 출력, 전체는 `/var/log/findtheatre/restore-schema-diff.txt`) 백업과 지금 DB의 스키마가 다른 것이다. `--allow-schema-diff`는 두 경우에만 붙인다: 아래 "스키마 변경 되돌리기"에서 차이가 되돌리는 SQL의 변경뿐임을 확인했을 때, 그리고 지금 DB가 망가져 비교가 의미 없을 때. 붙여도 5번에서 앱이 뜨지 않으면 멈춘다.
 - 지금 DB가 망가져 3번 백업이 안 되면 `--skip-current-backup`을 붙인다(전환 직전 데이터는 이전 DB에 남는다).
@@ -355,7 +356,7 @@ DB 또는 Valkey 비밀번호를 새 무작위 값으로 바꾼다. 새 값은 �
 
 1. 동기화·백업 시간을 피하고, 프론트 담당에게 시각을 알린다.
 2. `sudo deploy/backup.sh`
-3. 교체 명령을 실행한다. `완료: 앱이 새 비밀번호로 DB·Valkey에 연결됐습니다`가 나오면 끝이다.
+3. 교체 명령을 실행하고 `완료: 앱이 새 비밀번호로 DB·Valkey에 연결됐습니다`를 확인한다. Valkey를 교체하면 웹 푸시 기기 토큰도 비우며 사용자가 다시 로그인하면 토큰이 다시 등록된다. 토큰 정리 경고가 나오면 함께 출력된 명령으로 직접 비운다.
 4. 서버 밖에서 API와 로그인을 확인한다.
 
 **중단됐을 때**(SSH 끊김, Ctrl+C, 오류): 스크립트가 출력한 안내를 따른다. DB 교체 도중에 멈췄으면 **DB가 어느 비밀번호인지 단정하지 말고 같은 명령을 다시 실행한다.** 다시 실행하면 DB 비밀번호를 새로 정하고 환경 파일과 맞춘다(지금 비밀번호를 몰라도 된다). 성공한 뒤 안내에 나온 남은 파일(`app.env.new-…`, `app.env.bak-…`)을 지운다.
@@ -379,6 +380,34 @@ sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
 - 앱만 다시 만들므로 수십 초 멈춘다. 1분쯤 뒤 서버 밖에서 `/api/performances/areas`가 200인지 보고, 바꾼 기능을 직접 확인한다.
 - `APP_DOMAIN`을 바꿨다면 `app` 대신 `caddy`도 다시 만들어야 하고 인증서를 새로 받는다.
 - 확인이 끝나면 백업 파일을 지운다(비밀값이 들어 있다).
+
+### 8-1. 웹 푸시 설정(Firebase 키와 프론트 주소)
+
+1. 알림 기능이 포함된 버전을 처음 배포하기 전에 8절 절차에 따라 `/etc/findtheatre/app.env`를 백업하고 `APP_FRONT_BASE_URL=<프론트 주소>`를 반드시 넣는다. 주소 끝의 슬래시는 뺀다. 푸시를 사용하지 않는 서버에도 이 값이 필요하며 빠지면 앱이 시작되지 않는다.
+
+2. 푸시를 사용할 서버는 Google Cloud 프로젝트에 Firebase Cloud Messaging API(`fcm.googleapis.com`)가 켜져 있고, 서비스 계정에 Firebase Cloud Messaging API 관리자 역할(`roles/firebasecloudmessaging.admin`)이 있는지 확인한다. 발송에 필요한 권한은 `cloudmessaging.messages.create`다. 이 권한이 없으면 앱이 시작되어 `FCM 활성` 로그가 나와도 실제 발송은 `403 PERMISSION_DENIED`로 실패한다. [FCM 서버 설정](https://firebase.google.com/docs/cloud-messaging/send/v1-api), [FCM IAM 역할](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging)
+
+   ```bash
+   gcloud projects add-iam-policy-binding '<프로젝트 ID>' \
+     --member='serviceAccount:<서비스 계정 이메일>' \
+     --role='roles/firebasecloudmessaging.admin'
+   ```
+
+3. 푸시를 사용할 서버에는 Firebase 키 디렉터리를 만들고 서비스 계정 JSON을 복사한다. 원본 경로는 서버에 전달받은 키 파일 경로로 바꾼다.
+
+   ```bash
+   sudo install -d -o root -g 10001 -m 750 /etc/findtheatre/firebase
+   sudo install -o root -g 10001 -m 640 /안전한/경로/service-account.json /etc/findtheatre/firebase/service-account.json
+   ```
+
+4. 키를 설치한 서버는 `/etc/findtheatre/app.env`에 `FIREBASE_CREDENTIALS_PATH=/run/secrets/firebase/service-account.json`을 넣는다. 푸시를 사용하지 않는 서버는 키 디렉터리와 이 값을 비워 둔다. 설정을 마치면 앱을 다시 만들고 시작 로그를 확인한다.
+
+   ```bash
+   sudo deploy/compose.sh up -d --no-build --no-deps --force-recreate app
+   sudo deploy/compose.sh logs --no-log-prefix --tail 100 app | grep -E 'FCM 활성 \(프로젝트 ID:|FCM 비활성\(로그 발송기\)'
+   ```
+
+   키를 설정한 서버는 Firebase 프로젝트 ID를, 로그 발송기를 쓰는 서버는 `FCM 비활성(로그 발송기)`를 확인한다.
 
 ## 9. 새 서버 준비
 

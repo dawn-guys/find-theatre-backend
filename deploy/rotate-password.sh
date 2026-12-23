@@ -4,6 +4,7 @@
 #       sudo deploy/rotate-password.sh redis
 # 컨테이너를 다시 만들므로 수십 초 동안 서비스가 멈춘다. Valkey를 바꾸면 저장된 refresh 토큰·인증코드가 사라진다
 # (이미 발급된 access token은 만료될 때까지 유효하다. 즉시 모두 로그아웃시키려면 JWT 비밀키도 바꾼다).
+# Valkey를 교체하면 웹 푸시 기기 토큰도 비워지며, 사용자가 다시 로그인하면 다시 등록된다.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -93,12 +94,41 @@ fi
 phase=swapped
 echo "$key를 바꿨습니다. 이전 환경 파일: $backup"
 
+# Valkey 교체 전에 앱을 멈춰 토큰 등록과 조회를 막고, 이전 로그인 기록으로 판정할 수 없는 토큰을 지운다.
+token_cleanup_failed=0
+if [[ "$key" == REDIS_PASSWORD ]]; then
+	clear_device_tokens_sql="$(cat <<'SQL'
+DO $$
+BEGIN
+    IF to_regclass('public.device_tokens') IS NOT NULL THEN
+        TRUNCATE TABLE public.device_tokens;
+    END IF;
+END;
+$$;
+SQL
+)"
+	if compose stop app && psql_in "" <<<"$clear_device_tokens_sql"; then
+		echo "웹 푸시 기기 토큰 정리를 마쳤습니다(테이블이 있는 경우 비웠습니다)."
+	else
+		token_cleanup_failed=1
+	fi
+fi
+
 # 4. 바뀐 값을 쓰는 컨테이너(DB 또는 Valkey, 앱)를 다시 만들고 연결을 확인한다.
+status=0
 if compose up -d --no-build && app_ready; then
 	rm -f "$backup"
 	echo "완료: 앱이 새 비밀번호로 DB·Valkey에 연결됐습니다. 이전 환경 파일을 지웠습니다."
 else
 	echo "앱이 정상으로 돌아오지 않았습니다. sudo deploy/compose.sh logs --tail 50 app 으로 원인을 확인하세요." >&2
 	echo "이전 환경 파일은 $backup 에 남겨 두었습니다(가이드의 '비밀번호 교체' 참고)." >&2
-	exit 1
+	status=1
 fi
+if ((token_cleanup_failed)); then
+	echo "경고: 웹 푸시 기기 토큰을 비우지 못했습니다. 다음 명령으로 직접 비우세요." >&2
+	cat >&2 <<'COMMAND'
+sudo deploy/compose.sh exec -T postgres sh -c 'exec psql -v ON_ERROR_STOP=1 -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+COMMAND
+	printf '%s\n' "$clear_device_tokens_sql" 'SQL' >&2
+fi
+exit "$status"
