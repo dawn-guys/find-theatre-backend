@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -52,8 +54,16 @@ public class PerformanceService {
                         Pageable pageable) {
                 validateDistrictRequiresArea(condition);
                 Specification<Performance> spec = PerformanceSpecification.from(condition);
-                return performanceRepository.findAll(spec, pageable)
-                                .map(PerformanceListResponse::from);
+
+                // 테이블 전체를 읽지 않도록 인덱스에서 이 페이지의 id를 먼저 찾고, 그 공연만 읽는다.
+                Page<Long> ids = performanceRepository.findBy(spec,
+                                query -> query.as(PerformanceRepository.PerformanceId.class).project("id").page(pageable))
+                                .map(PerformanceRepository.PerformanceId::getId);
+                Map<Long, Performance> performances = performanceRepository.findAllWithTheatreByIdIn(ids.getContent())
+                                .stream()
+                                .collect(Collectors.toMap(Performance::getId, Function.identity()));
+
+                return ids.map(id -> PerformanceListResponse.from(performances.get(id)));
         }
 
         @Transactional(readOnly = true)

@@ -10,6 +10,7 @@
 | `001_wishlist_indexes.sql` | 000을 적용한 DB | 찜 목록·캘린더 정렬용 `wishlists (user_id, created_at)`, 공연 기간 필터용 `performances (start_date, end_date)` 인덱스(2026-09). |
 | `002_notifications.sql` | 000을 적용한 DB | 알림함 `notifications` 테이블과 최신순 조회 인덱스, 사용자별 알림 설정 `notification_settings` 테이블을 추가한다. |
 | `003_device_tokens.sql` | 002를 적용한 DB | 웹 푸시 기기 토큰 `device_tokens` 테이블과 사용자별 조회 인덱스를 추가한다. |
+| `004_performance_search_index.sql` | 000을 적용한 DB | 공연 검색용 `performances (start_date, id, end_date, name, genre, theatre_id)` 인덱스. 적용한 뒤 `VACUUM (ANALYZE) performances;`를 따로 한 번 실행한다. |
 | `wishlists.sql` | 000 이전에 만든 DB | 이력. 빈 DB에는 적용하지 않는다(000에 포함). |
 | `kopis_url_columns_text.sql` | 000 이전에 만든 DB | 이력. 예매처·극장 웹사이트 URL 컬럼을 `text`로 넓힌다(2026-09). 빈 DB에는 적용하지 않는다(000에 포함). |
 

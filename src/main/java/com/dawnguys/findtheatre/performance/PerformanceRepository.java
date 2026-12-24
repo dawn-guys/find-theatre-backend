@@ -68,4 +68,13 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long>,
                         ORDER BY p.startDate ASC, p.id ASC
                         """)
         Page<Performance> findAllExcludingEnded(@Param("today") LocalDate today, Pageable pageable);
+
+        /** 검색 결과의 id만 담는다. 검색 인덱스만 읽고 끝나도록 다른 컬럼을 넣지 않는다. */
+        interface PerformanceId {
+                Long getId();
+        }
+
+        /** 목록 응답에 쓰는 공연장까지 한 번에 읽는다. 결과 순서는 보장하지 않는다. */
+        @Query("SELECT p FROM Performance p JOIN FETCH p.theatre WHERE p.id IN :ids")
+        List<Performance> findAllWithTheatreByIdIn(@Param("ids") List<Long> ids);
 }
