@@ -17,6 +17,7 @@ import com.dawnguys.findtheatre.theatre.Theatre;
 import com.dawnguys.findtheatre.theatre.TheatreRepository;
 import com.dawnguys.findtheatre.user.User;
 import com.dawnguys.findtheatre.user.UserRepository;
+import com.jayway.jsonpath.JsonPath;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -153,6 +154,28 @@ class WishlistControllerTest {
 		mockMvc.perform(asUser(post("/api/performances/{id}/wishlist", 99999999L), user))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.type").value("https://showmoa.app/errors/performance-not-found"));
+	}
+
+	@Test
+	void 찜_추가_응답의_wishedAt은_찜_목록에서_조회한_값과_같다() throws Exception {
+		// given: DB는 마이크로초까지만 저장하므로, 시계에 그보다 작은 자리가 있을 때 두 응답이 어긋날 수 있다.
+		Performance performance = performance("PF-WISHED-AT", TODAY, TODAY.plusDays(1), false);
+		Duration subSecond = Duration.ofNanos(44_966_537);
+		((MutableClock) clock).advance(subSecond);
+
+		// when
+		String created = mockMvc.perform(asUser(post("/api/performances/{id}/wishlist", performance.getId()), user))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		String wishedAt = JsonPath.read(created, "$.wishedAt");
+		// 시계 빈은 다른 테스트와 함께 쓰므로 초 단위로 떨어지게 되돌려 둔다.
+		((MutableClock) clock).advance(Duration.ofSeconds(1).minus(subSecond));
+
+		// then
+		mockMvc.perform(asUser(get("/api/wishlists"), user))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[0].performanceId").value(performance.getId()))
+				.andExpect(jsonPath("$.content[0].wishedAt").value(wishedAt));
 	}
 
 	@Test
