@@ -7,9 +7,10 @@ import java.util.Map;
  * 저장된 값이 검색어를 포함하는지로 비교하므로, "서울시"나 "경기도"처럼 저장된 값보다 긴 표기를 줄여 준다.
  */
 public final class RegionKeywordNormalizer {
-	
+
+	// KOPIS는 광주와 전남을 "전남광주" 하나로 준다. 세 가지 표기 모두 같은 값으로 맞춘다.
 	private static final Map<String, String> ALIASES = Map.ofEntries(
-		Map.entry("서울특별시", "서울"),
+			Map.entry("서울특별시", "서울"),
 			Map.entry("서울시", "서울"),
 			Map.entry("부산광역시", "부산"),
 			Map.entry("부산시", "부산"),
@@ -21,7 +22,7 @@ public final class RegionKeywordNormalizer {
 			Map.entry("대전시", "대전"),
 			Map.entry("울산광역시", "울산"),
 			Map.entry("울산시", "울산"),
-			Map.entry("광주광역시", "광주"),
+			Map.entry("광주광역시", "전남광주"),
 			Map.entry("세종특별자치시", "세종"),
 			Map.entry("세종시", "세종"),
 			Map.entry("경기도", "경기"),
@@ -31,12 +32,13 @@ public final class RegionKeywordNormalizer {
 			Map.entry("충청남도", "충남"),
 			Map.entry("전라북도", "전북"),
 			Map.entry("전북특별자치도", "전북"),
-			Map.entry("전라남도", "전남"),
+			Map.entry("전라남도", "전남광주"),
+			Map.entry("전남광주통합특별시", "전남광주"),
 			Map.entry("경상북도", "경북"),
 			Map.entry("경상남도", "경남"),
 			Map.entry("제주도", "제주"),
 			Map.entry("제주특별자치도", "제주"));
-	
+
 	private RegionKeywordNormalizer() {
 	}
 
@@ -45,7 +47,7 @@ public final class RegionKeywordNormalizer {
 		return ALIASES.getOrDefault(keyword, keyword);
 	}
 
-		/**
+	/**
 	 * 주소의 앞 두 단어로 [시·도, 구·군]을 만든다. 예: "경상남도 창원시 성산구 ..." -> ["경남", "창원시"].
 	 * 시·도를 알아볼 수 없으면 둘 다 null이다.
 	 */
@@ -54,13 +56,9 @@ public final class RegionKeywordNormalizer {
 			return new String[] {null, null};
 		}
 		String[] words = address.trim().split("\\s+");
-		String sido =ALIASES.get(words[0]);
+		String sido = ALIASES.get(words[0]);
 		if (sido == null) {
 			return new String[] {null, null};
-		}
-		// KOPIS는 광주와 전남을 "전남광주" 하나로 준다. 같은 표기로 맞춘다.
-		if (sido.equals("광주") || sido.equals("전남")) {
-			sido = "전남광주";
 		}
 		String gugun = words.length > 1 && isGugun(words[1]) ? words[1] : null;
 		return new String[] {sido, gugun};

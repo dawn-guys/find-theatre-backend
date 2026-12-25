@@ -2,9 +2,9 @@ package com.dawnguys.findtheatre.external.kopis;
 
 import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityDetailItem;
 import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityItem;
+import com.dawnguys.findtheatre.theatre.RegionKeywordNormalizer;
 import com.dawnguys.findtheatre.theatre.Theatre;
 import com.dawnguys.findtheatre.theatre.TheatreRepository;
-import com.dawnguys.findtheatre.theatre.RegionKeywordNormalizer;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,15 +37,18 @@ public class KopisTheatreSyncService {
     /**
      * sido/gugun은 공연시설상세 응답에 없어, 시설명으로 공연시설목록을 검색해 얻는다.
      * 검색 결과가 정확히 1건이 아니면(동명 시설 등) 목록의 값은 신뢰할 수 없다고 보고,
-     * 상세 응답의 주소 앞 두 단어로 채운다. 주소로도 알 수 없으면 비워둔다.
+     * 상세 응답의 주소 앞 두 단어로 채운다. 주소로도 알 수 없으면 비워두고 경고를 남긴다.
      */
-
     private String[] searchSidoGugun(String facilityName, String address, String mt10id, KopisSyncDeadline deadline) {
         List<KopisFacilityItem> matches = kopisApiThrottle.call(() -> kopisClient.searchFacilitiesByName(facilityName), deadline);
         if (matches.size() == 1) {
             return new String[] { matches.get(0).getSido(), matches.get(0).getGugun() };
         }
-        log.warn("경고: {}({}) 시도/구군 검색 결과가 {}건이라 주소로 채웁니다.", facilityName, mt10id, matches.size());
-        return RegionKeywordNormalizer.sidoGugunFromAddress(address);
+        String[] fromAddress = RegionKeywordNormalizer.sidoGugunFromAddress(address);
+        if (fromAddress[0] == null) {
+            log.warn("경고: {}({}) 시도/구군 검색 결과가 {}건이고 주소로도 알 수 없어 비워 둡니다. 주소: {}",
+                    facilityName, mt10id, matches.size(), address);
+        }
+        return fromAddress;
     }
 }
