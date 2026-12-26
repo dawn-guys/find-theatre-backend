@@ -1,5 +1,6 @@
 package com.dawnguys.findtheatre.performance;
 
+import com.dawnguys.findtheatre.performance.dto.TheatrePerformanceCount;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +25,23 @@ public interface PerformanceRepository extends JpaRepository<Performance, Long>,
 
         List<Performance> findByTheatreId(Long theatreId);
 
-        List<Performance> findByTheatreIdIn(List<Long> theatreIds);
+        /**
+         * 극장별로 종료되지 않은 공연의 수. 지도 응답은 공연 목록 없이 개수만 쓰므로, 공연 엔티티를 읽지 않고
+         * DB에서 센다. 공연이 하나도 없는 극장은 결과에 나오지 않는다(부르는 쪽에서 0으로 본다).
+         * theatreIds가 비어 있으면 IN () 때문에 오류가 날 수 있으니 부르는 쪽에서 먼저 걸러야 한다.
+         *
+         * ⚠️ 이 판단 기준은 PerformanceStatus.isEnded() 및 PerformanceSpecification,
+         * findAllExcludingEnded와 반드시 같은 기준을 유지해야 한다.
+         */
+        @Query("""
+                        SELECT new com.dawnguys.findtheatre.performance.dto.TheatrePerformanceCount(p.theatre.id, COUNT(p))
+                        FROM Performance p
+                        WHERE p.theatre.id IN :theatreIds
+                          AND (p.endDate IS NULL OR p.endDate >= :today)
+                        GROUP BY p.theatre.id
+                        """)
+        List<TheatrePerformanceCount> countNotEndedByTheatreIds(@Param("theatreIds") List<Long> theatreIds,
+                        @Param("today") LocalDate today);
 
         // 공연 티케팅사이트를 가지고옴. 티케팅사이트가 없어도 공연정보는 가지고 옴.
         @Query("SELECT p FROM Performance p LEFT JOIN FETCH p.ticketingSites WHERE p.theatre.id = :theatreId")
