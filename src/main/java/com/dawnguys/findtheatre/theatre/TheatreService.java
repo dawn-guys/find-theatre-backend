@@ -24,6 +24,7 @@ import com.dawnguys.findtheatre.performance.Performance;
 import com.dawnguys.findtheatre.performance.PerformanceRepository;
 import com.dawnguys.findtheatre.performance.PerformanceStatus;
 import com.dawnguys.findtheatre.performance.dto.PerformanceResponse;
+import com.dawnguys.findtheatre.performance.dto.TheatrePerformanceCount;
 import com.dawnguys.findtheatre.theatre.dto.TheatreMapResponse;
 import com.dawnguys.findtheatre.wishlist.WishlistRepository;
 import lombok.RequiredArgsConstructor;
@@ -54,23 +55,23 @@ public class TheatreService {
 		return buildMapResponses(theatres);
 	}
 
-	// 극장:[공연1],[공연2] 형식으로 그루핑된 데이터를 가지고 옴. 첫화면과 검색시 현재 사용자 위치정보기반으로 가장 가까운 극장 호출
+	// 극장별로 종료되지 않은 공연 수를 담아 응답을 만든다. 첫화면과 검색시 현재 사용자 위치정보기반으로 가장 가까운 극장 호출
 	private List<TheatreMapResponse> buildMapResponses(List<Theatre> theatres) {
+		if (theatres.isEmpty()) {
+			return List.of();
+		}
+
 		List<Long> theatreIds = theatres.stream().map(Theatre::getId).toList();
-		LocalDate today = PerformanceStatus.today();
+		Map<Long, Long> performanceCountByTheatreId = performanceRepository
+				.countNotEndedByTheatreIds(theatreIds, PerformanceStatus.today()).stream()
+				.collect(Collectors.toMap(TheatrePerformanceCount::theatreId, TheatrePerformanceCount::performanceCount));
 
-		Map<Long, List<Performance>> performancesByTheatreId = performanceRepository
-				.findByTheatreIdIn(theatreIds).stream()
-				.filter(p -> PerformanceStatus.of(p.getStartDate(), p.getEndDate(), Boolean.TRUE.equals(p.getOpenRun()),
-						today) != PerformanceStatus.ENDED)
-				.collect(Collectors.groupingBy(p -> p.getTheatre().getId()));
-
-		Long nearestTheatreId = theatres.isEmpty() ? null : theatres.get(0).getId();
+		Long nearestTheatreId = theatres.get(0).getId();
 
 		return theatres.stream()
 				.map(theatre -> TheatreMapResponse.of(
 						theatre,
-						performancesByTheatreId.getOrDefault(theatre.getId(), List.of()),
+						performanceCountByTheatreId.getOrDefault(theatre.getId(), 0L).intValue(),
 						theatre.getId().equals(nearestTheatreId)))
 				.toList();
 	}
