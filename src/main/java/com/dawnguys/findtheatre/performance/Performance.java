@@ -33,8 +33,12 @@ import org.hibernate.annotations.BatchSize;
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 // 공연 기간으로 거르는 조회(검색 필터, KOPIS 재검증)가 전체 스캔으로 떨어지지 않게 한다.
+// 검색 인덱스에는 검색 조건과 정렬에 쓰는 컬럼을 모두 담아, 줄거리 등이 든 테이블을 읽지 않고 id를 찾게 한다.
 @Table(name = "performances",
-        indexes = @Index(name = "idx_performances_start_end_date", columnList = "start_date, end_date"))
+        indexes = {
+                @Index(name = "idx_performances_start_end_date", columnList = "start_date, end_date"),
+                @Index(name = "idx_performances_search", columnList = "start_date, id, end_date, name, genre, theatre_id")
+        })
 public class Performance extends BaseEntity {
 
     @Id
