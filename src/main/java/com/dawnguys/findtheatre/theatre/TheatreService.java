@@ -112,10 +112,11 @@ public class TheatreService {
 		}
 		String normalizedKeyword = keyword.replaceAll("\\s+", "");
 		String escapeKeyword = escapeLikePattern(normalizedKeyword);
+		String regionKeyword = escapeLikePattern(RegionKeywordNormalizer.normalize(normalizedKeyword));
 
 		
 		//1순위 지역매칭
-		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(escapeKeyword, escapeKeyword);
+		List<Theatre> byRegion = theatreRepository.findBySidoContainingOrGugunContaining(regionKeyword, regionKeyword);
 		Set<Long> mergedIds = new LinkedHashSet<>();
 
 		if (!byRegion.isEmpty()) {

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityDetailItem;
+import com.dawnguys.findtheatre.external.kopis.dto.KopisFacilityItem;
 import com.dawnguys.findtheatre.theatre.Theatre;
 import com.dawnguys.findtheatre.theatre.TheatreRepository;
 import java.util.List;
@@ -60,12 +61,9 @@ class KopisTheatreSyncServiceTest {
     }
 
     @Test
-    void 공연시설_검색_결과가_없으면_시도와_구군을_비운다() {
+    void 공연시설_검색_결과가_없으면_주소로_시도와_구군을_채운다() {
         // given
-        KopisFacilityDetailItem detail = new KopisFacilityDetailItem();
-        ReflectionTestUtils.setField(detail, "mt10id", "FC1");
-        ReflectionTestUtils.setField(detail, "facilityName", "시설상세의 극장명");
-        ReflectionTestUtils.setField(detail, "address", "서울특별시 종로구");
+        KopisFacilityDetailItem detail = facilityDetail("FC1", "시설상세의 극장명", "서울특별시 종로구");
         when(kopisClient.fetchFacilityDetail("FC1")).thenReturn(detail);
         when(kopisClient.searchFacilitiesByName("시설상세의 극장명")).thenReturn(List.of());
 
@@ -75,7 +73,69 @@ class KopisTheatreSyncServiceTest {
         // then
         assertThat(theatre.getName()).isEqualTo("시설상세의 극장명");
         assertThat(theatre.getAddress()).isEqualTo("서울특별시 종로구");
+        assertThat(theatre.getSido()).isEqualTo("서울");
+        assertThat(theatre.getGugun()).isEqualTo("종로구");
+    }
+
+    @Test
+    void 공연시설_검색_결과가_여러건이면_주소로_시도와_구군을_채운다() {
+        // given
+        KopisFacilityDetailItem detail = facilityDetail("FC1", "아트하우스", "경상남도 창원시 성산구 용지로169번길 11-13");
+        when(kopisClient.fetchFacilityDetail("FC1")).thenReturn(detail);
+        when(kopisClient.searchFacilitiesByName("아트하우스"))
+                .thenReturn(List.of(facilityItem("서울", "종로구"), facilityItem("부산", "해운대구")));
+
+        // when
+        Theatre theatre = theatreSyncService.createTheatre("FC1", "공연에 적힌 극장", KopisSyncDeadline.none());
+
+        // then
+        assertThat(theatre.getSido()).isEqualTo("경남");
+        assertThat(theatre.getGugun()).isEqualTo("창원시");
+    }
+
+    @Test
+    void 공연시설_검색_결과가_정확히_한건이면_KOPIS_목록의_값을_그대로_쓴다() {
+        // given
+        KopisFacilityDetailItem detail = facilityDetail("FC1", "시설상세의 극장명", "서울특별시 종로구");
+        when(kopisClient.fetchFacilityDetail("FC1")).thenReturn(detail);
+        when(kopisClient.searchFacilitiesByName("시설상세의 극장명"))
+                .thenReturn(List.of(facilityItem("전남광주", "북구")));
+
+        // when
+        Theatre theatre = theatreSyncService.createTheatre("FC1", "공연에 적힌 극장", KopisSyncDeadline.none());
+
+        // then
+        assertThat(theatre.getSido()).isEqualTo("전남광주");
+        assertThat(theatre.getGugun()).isEqualTo("북구");
+    }
+
+    @Test
+    void 검색_결과가_없고_주소로도_알_수_없으면_시도와_구군을_비운다() {
+        // given
+        KopisFacilityDetailItem detail = facilityDetail("FC1", "시설상세의 극장명", "알 수 없는 주소 1");
+        when(kopisClient.fetchFacilityDetail("FC1")).thenReturn(detail);
+        when(kopisClient.searchFacilitiesByName("시설상세의 극장명")).thenReturn(List.of());
+
+        // when
+        Theatre theatre = theatreSyncService.createTheatre("FC1", "공연에 적힌 극장", KopisSyncDeadline.none());
+
+        // then
         assertThat(theatre.getSido()).isNull();
         assertThat(theatre.getGugun()).isNull();
+    }
+
+    private static KopisFacilityDetailItem facilityDetail(String mt10id, String name, String address) {
+        KopisFacilityDetailItem detail = new KopisFacilityDetailItem();
+        ReflectionTestUtils.setField(detail, "mt10id", mt10id);
+        ReflectionTestUtils.setField(detail, "facilityName", name);
+        ReflectionTestUtils.setField(detail, "address", address);
+        return detail;
+    }
+
+    private static KopisFacilityItem facilityItem(String sido, String gugun) {
+        KopisFacilityItem item = new KopisFacilityItem();
+        ReflectionTestUtils.setField(item, "sido", sido);
+        ReflectionTestUtils.setField(item, "gugun", gugun);
+        return item;
     }
 }
