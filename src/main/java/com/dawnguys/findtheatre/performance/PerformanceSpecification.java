@@ -85,8 +85,8 @@ public class PerformanceSpecification {
      *
      * openRun=true여도 endDate가 지나면 종료로 본다(2026-10-02, PerformanceStatus.isEnded 참고).
      * ⚠️ 이 판단 기준은 PerformanceStatus.isEnded() 및
-     * PerformanceRepository의 findAllExcludingEnded, findOrderByWishlistCountDesc와
-     * 반드시 같은 기준을 유지해야 한다.
+     * PerformanceRepository의 findAllExcludingEnded, findOrderByWishlistCountDesc,
+     * countNotEndedByTheatreIds와 반드시 같은 기준을 유지해야 한다.
      */
     private static Predicate endedPredicate(Root<Performance> root, CriteriaBuilder cb) {
         LocalDate today = PerformanceStatus.today();

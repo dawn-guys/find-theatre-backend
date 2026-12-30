@@ -2,11 +2,14 @@ package com.dawnguys.findtheatre.performance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.dawnguys.findtheatre.performance.dto.TheatrePerformanceCount;
 import com.dawnguys.findtheatre.theatre.Theatre;
 import com.dawnguys.findtheatre.theatre.TheatreRepository;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,7 @@ class PerformanceRepositoryTest {
 
     private Theatre theatre;
     private final List<Performance> saved = new ArrayList<>();
+    private final List<Theatre> extraTheatres = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -44,6 +48,7 @@ class PerformanceRepositoryTest {
     void tearDown() {
         performanceRepository.deleteAll(saved);
         theatreRepository.delete(theatre);
+        theatreRepository.deleteAll(extraTheatres);
     }
 
     @Test
@@ -97,18 +102,87 @@ class PerformanceRepositoryTest {
         assertThat(kopisIds).contains("PF-ONGOING", "PF-NO-END-DATE");
     }
 
+    @Test
+    void 극장별로_종료되지_않은_공연만_센다() {
+        // given: 종료일이 오늘이거나 없거나 시작 전인 공연은 세고, 종료일이 어제인 공연은 세지 않는다
+        LocalDate today = PerformanceStatus.today();
+        save("PF-CNT-ONGOING", today.minusDays(5), today.plusDays(5));
+        save("PF-CNT-ENDS-TODAY", today.minusDays(5), today);
+        save("PF-CNT-NO-END-DATE", today.minusDays(5), null);
+        save("PF-CNT-UPCOMING", today.plusDays(10), today.plusDays(20));
+        save("PF-CNT-ENDED", today.minusDays(10), today.minusDays(1));
+        save("PF-CNT-OPENRUN-STALE-END", today.minusDays(100), today.minusDays(1), true);
+
+        // when
+        Map<Long, Long> counts = countByTheatreId(List.of(theatre.getId()), today);
+
+        // then
+        assertThat(counts).containsEntry(theatre.getId(), 4L);
+    }
+
+    @Test
+    void 여러_극장을_한_번에_세고_셀_공연이_없는_극장은_결과에_나오지_않는다() {
+        // given
+        LocalDate today = PerformanceStatus.today();
+        Theatre other = saveTheatre("FC-REPO-TEST-OTHER");
+        Theatre onlyEnded = saveTheatre("FC-REPO-TEST-ENDED");
+        Theatre empty = saveTheatre("FC-REPO-TEST-EMPTY");
+        save("PF-CNT-A1", today.minusDays(1), today.plusDays(1));
+        save(other, "PF-CNT-B1", today.minusDays(1), today.plusDays(1), false);
+        save(other, "PF-CNT-B2", today.plusDays(3), null, false);
+        save(onlyEnded, "PF-CNT-C1", today.minusDays(10), today.minusDays(1), false);
+
+        // when
+        Map<Long, Long> counts = countByTheatreId(
+                List.of(theatre.getId(), other.getId(), onlyEnded.getId(), empty.getId()), today);
+
+        // then: 종료된 공연만 있는 극장과 공연이 없는 극장은 결과에 없다(부르는 쪽에서 0으로 본다)
+        assertThat(counts).containsOnly(Map.entry(theatre.getId(), 1L), Map.entry(other.getId(), 2L));
+    }
+
+    @Test
+    void 조회한_극장_id에_없는_극장의_공연은_세지_않는다() {
+        // given
+        LocalDate today = PerformanceStatus.today();
+        Theatre other = saveTheatre("FC-REPO-TEST-OTHER");
+        save("PF-CNT-A1", today.minusDays(1), today.plusDays(1));
+        save(other, "PF-CNT-B1", today.minusDays(1), today.plusDays(1), false);
+
+        // when
+        Map<Long, Long> counts = countByTheatreId(List.of(theatre.getId()), today);
+
+        // then
+        assertThat(counts).containsOnlyKeys(theatre.getId());
+    }
+
+    private Map<Long, Long> countByTheatreId(List<Long> theatreIds, LocalDate today) {
+        return performanceRepository.countNotEndedByTheatreIds(theatreIds, today).stream()
+                .collect(Collectors.toMap(TheatrePerformanceCount::theatreId,
+                        TheatrePerformanceCount::performanceCount));
+    }
+
+    private Theatre saveTheatre(String kopisId) {
+        Theatre created = theatreRepository.save(Theatre.builder().kopisId(kopisId).name(kopisId).build());
+        extraTheatres.add(created);
+        return created;
+    }
+
     private void save(String kopisId, LocalDate startDate, LocalDate endDate) {
         save(kopisId, startDate, endDate, false);
     }
 
     private void save(String kopisId, LocalDate startDate, LocalDate endDate, boolean openRun) {
+        save(theatre, kopisId, startDate, endDate, openRun);
+    }
+
+    private void save(Theatre target, String kopisId, LocalDate startDate, LocalDate endDate, boolean openRun) {
         saved.add(performanceRepository.save(Performance.builder()
                 .kopisId(kopisId)
                 .name(kopisId)
                 .startDate(startDate)
                 .endDate(endDate)
                 .openRun(openRun)
-                .theatre(theatre)
+                .theatre(target)
                 .build()));
     }
 }
