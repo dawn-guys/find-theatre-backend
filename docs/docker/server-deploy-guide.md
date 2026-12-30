@@ -16,7 +16,7 @@
 | 외부 공개 | Caddy의 80·443만. 앱·DB·Valkey 포트는 서버 밖에서 접속할 수 없다 |
 | 배포 기록 | `/var/log/findtheatre/deploy.log` (한 줄에 시각, 결과, 브랜치, 이전 커밋 → 새 커밋) |
 | 백업 | `/var/backups/findtheatre/findtheatre-YYYYMMDD-HHMMSS.dump`, 매일 03:30, 7개 보관. 기록은 `/var/log/findtheatre/backup.log` |
-| 예약 작업 | `/etc/cron.d/findtheatre` (백업 03:30, 동기화 확인 08:30). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
+| 예약 작업 | `/etc/cron.d/findtheatre` (백업 03:30, 동기화 확인 08:30, 자동 배포 5분마다). KOPIS 동기화는 앱 안의 스케줄러가 한다 |
 | 감시 | 외부 접속 감시 UptimeRobot("14."), 지표 대시보드 Grafana Cloud("12."), 백업·동기화 신호 Healthchecks.io("13."). 모두 무료 요금제 |
 | 상태 확인 | `https://<도메인>/actuator/health` (외부에서는 감시 계정 필요, "11. 감시 계정과 Caddy 설정"). 앱 안에서는 인증 없이 `http://localhost:8080/actuator/health` |
 | API 문서 | `https://<도메인>/swagger-ui.html` (외부에서는 문서 계정 필요, "11. 감시 계정과 Caddy 설정"의 'API 문서 계정') |
@@ -50,7 +50,21 @@
 
 ## 2. 평소 배포
 
-main에 PR이 병합되면 아래를 실행한다. 스키마 변경이 없는 배포는 이것으로 끝난다.
+main에 PR이 병합되면 **서버가 5분마다 확인해서 자동으로 배포한다**(`deploy/auto-deploy.sh`, cron). 스키마 변경이 없는 배포는 사람이 할 일이 없다.
+
+- 서버 커밋이 원격 main과 같으면 아무것도 하지 않는다. 새 커밋이 있어도 그 커밋의 이미지가 아직 없으면(GitHub Actions 빌드 중) 기다린다.
+- **예약 작업 시간대에는 배포하지 않는다**: 03:20~03:45(백업), 05:50~08:35(KOPIS 동기화와 결과 확인), 09:50~10:10(일일 알림 생성). 이 시간에 병합한 변경은 시간대가 끝난 뒤 첫 실행에서 배포된다.
+- 자동 배포는 cron 파일이 서버에 설치돼 있어야 돈다. `cat /etc/cron.d/findtheatre`에 `auto-deploy.sh` 줄이 있는지 본다(없으면 "13."의 설치 명령).
+- 결과는 `deploy.log`(`deploy.sh`가 남김)와 `auto-deploy.log`(자동 배포가 남김)에서 본다. 아무 일도 안 한 실행은 기록하지 않는다.
+
+  ```bash
+  sudo tail -n 20 /var/log/findtheatre/auto-deploy.log
+  ```
+
+- 배포가 실패하면(`STOP_SCHEMA`, `ROLLBACK` 등) 그 커밋은 자동으로 다시 시도하지 않는다. 원인을 해결한 뒤 아래처럼 직접 실행하거나, 새 커밋이 오면 자동 배포가 다시 시작한다.
+- 병합했는데 서버가 안 바뀌면 순서대로 본다: 위 시간대인가 → GitHub Actions 탭에서 빌드가 성공했나 → `auto-deploy.log`에 실패 기록이 있나.
+
+**직접 배포해야 할 때**: 스키마 변경("3."), 자동 배포가 실패한 커밋을 고친 뒤, 지금 바로 반영해야 할 때. 자동 배포와 같은 잠금을 써서 동시에 돌지 않는다.
 
 ```bash
 cd /opt/findtheatre/repo
@@ -107,7 +121,7 @@ sudo deploy/deploy.sh
 
 ## 3. 스키마 변경이 있는 배포
 
-`deploy.sh`가 `STOP_SCHEMA`로 멈췄을 때다. 이미지는 되돌릴 수 있어도 DB는 되돌아가지 않으므로, 사람이 백업한 뒤 SQL을 적용한다. **SQL 작성 규칙과 이전 앱과의 호환성은 PR에서 먼저 확인한다**(`../sql/README.md`). 컬럼 삭제·이름 변경·`NOT NULL` 추가처럼 이전 앱이 새 스키마에서 동작하지 않는 변경이면, 배포가 실패했을 때 이미지만 되돌려서는 복구되지 않는다(4-1).
+`deploy.sh`가 `STOP_SCHEMA`로 멈췄을 때다. 자동 배포는 이런 커밋을 배포하지 않고 `auto-deploy.log`에 실패로 남긴 뒤 멈추므로, 아래 절차로 사람이 처리한다. 이미지는 되돌릴 수 있어도 DB는 되돌아가지 않으므로, 사람이 백업한 뒤 SQL을 적용한다. **SQL 작성 규칙과 이전 앱과의 호환성은 PR에서 먼저 확인한다**(`../sql/README.md`). 컬럼 삭제·이름 변경·`NOT NULL` 추가처럼 이전 앱이 새 스키마에서 동작하지 않는 변경이면, 배포가 실패했을 때 이미지만 되돌려서는 복구되지 않는다(4-1).
 
 1. 지금 상태를 적어 둔다(작업 메모나 PR 댓글). 실패했을 때 되돌릴 기준이다.
 
@@ -598,7 +612,8 @@ Grafana Cloud의 Explore에서 `up`을 실행해 `findtheatre-app`(앱)과 `inte
   ```
 
 - 새 check는 첫 신호를 받기 전에는 알리지 않는다. 주소를 넣은 뒤 `sudo deploy/backup.sh`를 한 번 돌려 시작시킨다(마지막 줄 `신호 보냄: ok`).
-- 예약 작업을 바꾼 커밋을 받으면 cron 파일을 다시 설치한다: `sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre`
+- 예약 작업을 바꾼 커밋을 받으면 cron 파일을 다시 설치한다(자동 배포 줄도 이 파일에 있다): `sudo install -m 644 deploy/findtheatre.cron /etc/cron.d/findtheatre`
+- 배포 신호(선택): 같은 방식으로 새 check를 만들고 `HEALTHCHECK_DEPLOY_URL`로 넣는다. 자동 배포가 성공하면 성공 신호를, 실패하면 실패 신호를 보낸다. 없으면 신호 없이 로그만 남는다.
 - 수동 확인: `sudo deploy/sync-check.sh`, 기록은 `/var/log/findtheatre/sync-check.log`
 
 ## 14. 외부 접속 감시 (UptimeRobot)
