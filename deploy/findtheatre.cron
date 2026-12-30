@@ -6,3 +6,5 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 3 * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/backup.sh >>/var/log/findtheatre/backup.log 2>&1
 # 그날 동기화 결과를 신호 감시에 보낸다(dev 06:00 시작, 한도 110분).
 30 8 * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/sync-check.sh >>/var/log/findtheatre/sync-check.log 2>&1
+# 새 커밋과 그 이미지가 준비됐으면 5분마다 자동으로 배포한다. 예약 작업 시간대에는 건너뛴다(auto-deploy.sh 안에 정의).
+*/5 * * * * root mkdir -p /var/log/findtheatre && /opt/findtheatre/repo/deploy/auto-deploy.sh >>/var/log/findtheatre/auto-deploy.log 2>&1
