@@ -35,8 +35,8 @@ public enum PerformanceStatus {
      * openRun 여부와 무관하게 endDate만으로 판단해도 정확하다.
      *
      * ⚠️ 이 판단 기준은 PerformanceRepository의 findAllExcludingEnded,
-     * findOrderByWishlistCountDesc 및 PerformanceSpecification의 종료 판단과
-     * 반드시 같은 기준을 유지해야 한다.
+     * findOrderByWishlistCountDesc, countNotEndedByTheatreIds 및
+     * PerformanceSpecification의 종료 판단과 반드시 같은 기준을 유지해야 한다.
      */
     public static boolean isEnded(LocalDate endDate, LocalDate today) {
         return endDate != null && today.isAfter(endDate);
