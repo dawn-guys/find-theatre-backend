@@ -45,6 +45,8 @@ spring:
           connectiontimeout: 5000
           timeout: 10000
           writetimeout: 10000
+          # 메일을 수락한 서버가 연결 종료(QUIT)에 늦게 응답해도 발송 실패로 처리하지 않는다.
+          quitwait: false
 
   jackson:
     mapper:
